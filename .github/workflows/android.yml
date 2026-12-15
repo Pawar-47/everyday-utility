@@ -43,7 +43,14 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build debug APK
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        run: |
+          set +e
+          ./gradlew assembleDebug --no-daemon --stacktrace > /tmp/everyday-build.log 2>&1
+          status=$?
+          tail -80 /tmp/everyday-build.log
+          echo "===== COMPILER ERRORS ====="
+          grep -E '^e: |error:' /tmp/everyday-build.log | head -120
+          exit $status
 
       - name: Run unit tests
         run: |
