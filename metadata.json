@@ -1,0 +1,6 @@
+{
+  "name": "Everyday",
+  "description": "A flagship all-in-one Android utility suite combining productivity, calculators, personal finance, sensors, Islamic utilities, household tools, and reminders in one calm, offline-first app.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Everyday</string>
+    <string name="search_applets_hint">Search applets, tools, converters…</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_explore">Explore</string>
+    <string name="nav_saved">Favorites</string>
+    <string name="nav_settings">Settings</string>
+</resources>
