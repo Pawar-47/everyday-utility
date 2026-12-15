@@ -175,7 +175,7 @@ object BackupManager {
         root.toString(2)
     }
 
-    internal fun readSections(jsonText: String): Map<String, JSONArray> {
+    fun readSections(jsonText: String): Map<String, JSONArray> {
         val root = JSONObject(jsonText)
         require(root.opt("schemaVersion")?.toString() == "1") { "Unsupported Everyday backup version." }
         val names = listOf("tasks", "notes", "shopping", "reminders", "importantDates", "habits",

@@ -2,7 +2,7 @@ package com.example.domain
 
 import java.security.SecureRandom
 
-internal fun randomIntegers(min: Int, max: Int, count: Int, unique: Boolean, random: SecureRandom): List<Int> {
+fun randomIntegers(min: Int, max: Int, count: Int, unique: Boolean, random: SecureRandom): List<Int> {
     val width = max.toLong() - min.toLong() + 1
     require(width > 0 && count in 1..50 && (!unique || count.toLong() <= width))
     // Use all 32 bits so even the full signed Int range works. Rejection avoids modulo bias.

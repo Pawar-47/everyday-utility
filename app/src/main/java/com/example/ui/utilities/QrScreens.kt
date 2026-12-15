@@ -596,7 +596,7 @@ fun QrGeneratorScreen(
 }
 
 
-internal fun buildWifiPayload(ssid: String, password: String, security: String, hidden: Boolean): String {
+fun buildWifiPayload(ssid: String, password: String, security: String, hidden: Boolean): String {
     if (ssid.isEmpty() || (security != "nopass" && password.isEmpty())) return ""
     fun escape(text: String) = buildString {
         text.forEach { character ->

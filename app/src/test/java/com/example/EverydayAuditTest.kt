@@ -36,8 +36,10 @@ class EverydayAuditTest {
         assertEquals(LocalDate.of(2025, 2, 28), importantOccurrenceInYear(birthday, 2025))
         assertEquals(LocalDate.of(2024, 2, 29), importantOccurrenceInYear(birthday, 2024))
         assertNull(importantOccurrenceInYear(birthday.copy(month = 4, dayOfMonth = 31), 2025))
-        assertEquals(LocalDate.of(2025, 3, 1),
+        assertEquals(LocalDate.of(2025, 2, 28),
             nextImportantOccurrence(birthday, LocalDate.of(2025, 2, 28)))
+        assertEquals(LocalDate.of(2026, 2, 28),
+            nextImportantOccurrence(birthday, LocalDate.of(2025, 3, 1)))
     }
 
     @Test
