@@ -145,6 +145,8 @@ fun PrayerTimesScreen(
             today, prefs.prayerLatitude, prefs.prayerLongitude, zone.id, method, prefs.prayerAsrHanafi, highLat, offsets
         )
     }
+    val minute = now.epochSecond / 60
+    val upcoming = remember(prefs, minute) { IslamicCalculations.nextPrayerOccurrences(prefs, now).firstOrNull() }
     val hijriToday = remember(today) { IslamicCalculations.gregorianToHijri(today) }
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -201,8 +203,6 @@ fun PrayerTimesScreen(
                         "Maghrib" to todaySchedule.maghrib,
                         "Isha" to todaySchedule.isha
                     )
-                    val minute = now.epochSecond / 60
-                    val upcoming = remember(prefs, minute) { IslamicCalculations.nextPrayerOccurrences(prefs, now).firstOrNull() }
                     val upcomingLabel = upcoming?.let {
                         if (it.time.toLocalDate().isAfter(today)) "${it.name} (Tomorrow)" else it.name
                     } ?: "Unavailable"
