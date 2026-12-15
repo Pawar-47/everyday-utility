@@ -170,9 +170,13 @@ object DateCalculatorEngine {
         if (birthDate.isAfter(asOfDate)) return null
         val period = Period.between(birthDate, asOfDate)
         val totalDays = ChronoUnit.DAYS.between(birthDate, asOfDate)
-        var nextBday = birthDate.withYear(asOfDate.year)
-        if (!nextBday.isAfter(asOfDate) && nextBday != asOfDate) {
-            nextBday = nextBday.plusYears(1)
+        fun birthdayInYear(year: Int): LocalDate {
+            val monthLength = java.time.YearMonth.of(year, birthDate.monthValue).lengthOfMonth()
+            return LocalDate.of(year, birthDate.monthValue, minOf(birthDate.dayOfMonth, monthLength))
+        }
+        var nextBday = birthdayInYear(asOfDate.year)
+        if (nextBday.isBefore(asOfDate)) {
+            nextBday = birthdayInYear(asOfDate.year + 1)
         }
         val daysUntil = ChronoUnit.DAYS.between(asOfDate, nextBday)
         return AgeBreakdown(
@@ -192,13 +196,12 @@ object DateCalculatorEngine {
         holidaysCount: Int = 0
     ): Long {
         val (from, to) = if (start.isAfter(end)) end to start else start to end
-        var count = 0L
-        var cur = from
-        while (!cur.isAfter(to)) {
-            if (cur.dayOfWeek !in weekendDays) count++
-            cur = cur.plusDays(1)
+        val days = ChronoUnit.DAYS.between(from, to) + 1
+        var count = days / 7 * (7 - weekendDays.size)
+        repeat((days % 7).toInt()) { offset ->
+            if (from.dayOfWeek.plus(offset.toLong()) !in weekendDays) count++
         }
-        return (count - holidaysCount).coerceAtLeast(0L)
+        return (count - holidaysCount.coerceAtLeast(0)).coerceAtLeast(0L)
     }
 }
 
@@ -225,8 +228,8 @@ object FinanceCalculatorEngine {
         val emi = if (monthlyRate <= 0.0) {
             principal / tenureMonths
         } else {
-            val factor = (1.0 + monthlyRate).pow(tenureMonths)
-            principal * monthlyRate * factor / (factor - 1.0)
+            val denominator = -Math.expm1(-tenureMonths * Math.log1p(monthlyRate))
+            principal * (monthlyRate / denominator)
         }
         val totalPayment = emi * tenureMonths
         val totalInterest = (totalPayment - principal).coerceAtLeast(0.0)
@@ -275,19 +278,20 @@ object HouseholdCalculatorEngine {
     ): Int {
         if (surfaceWidthM <= 0 || surfaceLengthM <= 0 || tileWidthCm <= 0 || tileLengthCm <= 0) return 0
         val areaSqM = surfaceWidthM * surfaceLengthM
-        val effectiveTileW = (tileWidthCm + groutMm / 10.0) / 100.0
-        val effectiveTileL = (tileLengthCm + groutMm / 10.0) / 100.0
+        val gapMm = groutMm.coerceAtLeast(0.0)
+        val effectiveTileW = (tileWidthCm + gapMm / 10.0) / 100.0
+        val effectiveTileL = (tileLengthCm + gapMm / 10.0) / 100.0
         val tileArea = effectiveTileW * effectiveTileL
         val raw = areaSqM / tileArea
         return ceil(raw * (1.0 + wastagePercent.coerceAtLeast(0.0) / 100.0)).toInt()
     }
 
     fun rectangularTankLiters(lengthM: Double, widthM: Double, heightM: Double): Double =
-        (lengthM * widthM * heightM * 1000.0).coerceAtLeast(0.0)
+        (lengthM.coerceAtLeast(0.0) * widthM.coerceAtLeast(0.0) * heightM.coerceAtLeast(0.0) * 1000.0)
 
     fun cylindricalTankLiters(diameterM: Double, heightM: Double): Double {
-        val r = diameterM / 2.0
-        return (PI * r * r * heightM * 1000.0).coerceAtLeast(0.0)
+        val r = diameterM.coerceAtLeast(0.0) / 2.0
+        return PI * r * r * heightM.coerceAtLeast(0.0) * 1000.0
     }
 
     fun electricityMonthlyCost(watts: Double, hoursPerDay: Double, days: Int, ratePerKwh: Double): Pair<Double, Double> {

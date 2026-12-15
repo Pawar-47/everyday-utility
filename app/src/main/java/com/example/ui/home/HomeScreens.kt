@@ -915,9 +915,8 @@ fun SettingsScreen(
                 runCatching {
                     val json = viewModel.generateBackupJson()
                     withContext(Dispatchers.IO) {
-                        context.contentResolver.openOutputStream(uri)?.use { out ->
-                            out.write(json.toByteArray(Charsets.UTF_8))
-                        }
+                        val stream = checkNotNull(context.contentResolver.openOutputStream(uri)) { "Cannot open destination" }
+                        stream.use { it.write(json.toByteArray(Charsets.UTF_8)) }
                     }
                 }.onSuccess {
                     viewModel.setBackupStatus("Backup saved cleanly to your chosen folder.")
@@ -935,14 +934,24 @@ fun SettingsScreen(
             scope.launch {
                 runCatching {
                     withContext(Dispatchers.IO) {
-                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText()
+                        val stream = checkNotNull(context.contentResolver.openInputStream(uri)) { "Cannot open backup" }
+                        stream.bufferedReader().use { reader ->
+                            val text = StringBuilder()
+                            val buffer = CharArray(8192)
+                            while (true) {
+                                val read = reader.read(buffer)
+                                if (read < 0) break
+                                require(text.length + read <= 10_000_000) { "Backup exceeds the import size limit." }
+                                text.append(buffer, 0, read)
+                            }
+                            require(text.isNotBlank()) { "Backup file is empty." }
+                            text.toString()
+                        }
                     }
                 }.onSuccess { text ->
-                    if (!text.isNullOrBlank()) {
-                        pendingRestoreJson = text
-                    }
+                    pendingRestoreJson = text
                 }.onFailure {
-                    viewModel.setBackupStatus("Unable to read backup file.")
+                    viewModel.setBackupStatus("Unable to read backup: ${it.message ?: "Unknown error"}")
                 }
             }
         }

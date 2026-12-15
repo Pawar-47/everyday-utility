@@ -8,7 +8,6 @@ import com.example.data.backup.BackupManager
 import com.example.data.backup.BackupSummary
 import com.example.data.preferences.UserPreferencesState
 import com.example.domain.IslamicCalculations
-import com.example.domain.PrayerCalcMethod
 import com.example.system.AlarmScheduler
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,31 +42,19 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     val dailyOverview: StateFlow<DailyOverviewUi> = combine(
         db.taskDao().observeAll(),
         db.reminderDao().observeAll(),
-        prefs.preferencesFlow
-    ) { tasks, reminders, p ->
-        val todayEpoch = LocalDate.now().toEpochDay()
+        prefs.preferencesFlow,
+        kotlinx.coroutines.flow.flow {
+            while (true) {
+                emit(java.time.Instant.now())
+                kotlinx.coroutines.delay(30_000L)
+            }
+        }
+    ) { tasks, reminders, p, now ->
+        val todayEpoch = now.atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
         val waterToday = if (p.waterTodayEpochDay == todayEpoch) p.waterTodayMl else 0
-
         val zone = runCatching { ZoneId.of(p.prayerTimeZoneId) }.getOrElse { ZoneId.systemDefault() }
-        val nowTime = LocalTime.now(zone)
-        val today = LocalDate.now(zone)
-        val method = PrayerCalcMethod.entries.firstOrNull { it.id == p.prayerMethodId } ?: PrayerCalcMethod.MWL
-        val schedule = IslamicCalculations.calculatePrayerTimes(
-            date = today,
-            latitude = p.prayerLatitude,
-            longitude = p.prayerLongitude,
-            timeZoneId = zone.id,
-            method = method,
-            asrHanafi = p.prayerAsrHanafi
-        )
-        val list = listOf(
-            "Fajr" to schedule.fajr,
-            "Dhuhr" to schedule.dhuhr,
-            "Asr" to schedule.asr,
-            "Maghrib" to schedule.maghrib,
-            "Isha" to schedule.isha
-        )
-        val next = list.firstOrNull { it.second.isAfter(nowTime) } ?: ("Fajr" to schedule.fajr)
+        val today = now.atZone(zone).toLocalDate()
+        val next = IslamicCalculations.nextPrayerOccurrences(p, now).firstOrNull()
         val fmt = DateTimeFormatter.ofPattern("h:mm a")
         val hijri = IslamicCalculations.gregorianToHijri(today)
 
@@ -76,8 +63,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             activeRemindersCount = reminders.count { it.isEnabled },
             waterMl = waterToday,
             waterGoalMl = p.waterGoalMl,
-            nextPrayerLabel = next.first,
-            nextPrayerTime = next.second.format(fmt),
+            nextPrayerLabel = next?.name.orEmpty(),
+            nextPrayerTime = next?.time?.format(fmt).orEmpty(),
             hijriLabel = hijri.formatted
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DailyOverviewUi())
@@ -109,12 +96,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun restoreFromJson(json: String) {
         viewModelScope.launch {
+            val oldIds = db.reminderDao().getAllOnce().map { it.id }
             val res = BackupManager.restoreJson(db, json)
             res.onSuccess { summary: BackupSummary ->
-                // Reschedule active reminders after restore
-                db.reminderDao().getEnabledOnce().forEach {
-                    AlarmScheduler.scheduleReminder(app, it)
-                }
+                oldIds.forEach { AlarmScheduler.cancelReminder(app, it) }
+                AlarmScheduler.restoreReminderAlarms(app, db)
                 _backupStatus.value =
                     "Restored ${summary.tasks} tasks, ${summary.notes} notes, ${summary.reminders} reminders, ${summary.transactions} transactions."
             }.onFailure { err ->

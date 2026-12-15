@@ -109,7 +109,7 @@ fun MoneyScreen(
     val monthTxs = remember(transactions) {
         transactions.filter { tx ->
             val d = Instant.ofEpochMilli(tx.timestampMillis).atZone(ZoneId.systemDefault()).toLocalDate()
-            !d.isBefore(nowMonth)
+            !d.isBefore(nowMonth) && d.isBefore(nowMonth.plusMonths(1))
         }
     }
     val monthIncome = remember(monthTxs) { monthTxs.filter { it.type == "INCOME" }.sumOf { it.amount } }
@@ -121,8 +121,9 @@ fun MoneyScreen(
         var note by remember { mutableStateOf("") }
         var isRec by remember { mutableStateOf(false) }
         var walletId by remember { mutableLongStateOf(wallets.first().id) }
-        val filteredCats = categories.filter { it.type == type }.ifEmpty { categories }
-        var catId by remember(type) { mutableLongStateOf(filteredCats.first().id) }
+        val filteredCats = categories.filter { it.type == type }
+        var catId by remember(type, filteredCats) { mutableLongStateOf(filteredCats.firstOrNull()?.id ?: 0L) }
+        val amount = amountStr.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
 
         AlertDialog(
             onDismissRequest = { showAddTx = false },
@@ -148,7 +149,7 @@ fun MoneyScreen(
                     }
                     OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Note (optional)") }, singleLine = true)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Recurring monthly", style = MaterialTheme.typography.bodySmall)
+                        Text("Recurring label only (no automatic posting)", style = MaterialTheme.typography.bodySmall)
                         Switch(checked = isRec, onCheckedChange = { isRec = it })
                     }
                 }
@@ -156,10 +157,10 @@ fun MoneyScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        vm.addTransaction(walletId, catId, type, amountStr.toDoubleOrNull() ?: 0.0, note, isRec)
+                        vm.addTransaction(walletId, catId, type, checkNotNull(amount), note, isRec)
                         showAddTx = false
                     },
-                    enabled = (amountStr.toDoubleOrNull() ?: 0.0) > 0
+                    enabled = amount != null && catId > 0 && wallets.any { it.id == walletId }
                 ) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { showAddTx = false }) { Text("Cancel") } }
@@ -551,8 +552,9 @@ fun MoneyScreen(
                                                 val cId = categories.firstOrNull { it.type == "EXPENSE" }?.id
                                                 vm.markBillPaid(bill, wId, cId)
                                             },
-                                            shape = CircleShape
-                                        ) { Text("Mark Paid") }
+                                            shape = CircleShape,
+                                            enabled = bill.isEnabled
+                                        ) { Text(if (bill.isEnabled) "Mark Paid" else "Paid") }
                                         IconButton(onClick = { vm.deleteBill(bill) }) {
                                             Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete bill", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }

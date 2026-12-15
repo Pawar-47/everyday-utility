@@ -92,7 +92,7 @@ class AppPreferences(private val context: Context) {
         val recRaw = prefs[Keys.RECENTS] ?: ""
         val recList = recRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
         val wcRaw = prefs[Keys.WORLD_CLOCK_ZONES]
-        val wcList = if (wcRaw.isNullOrBlank()) {
+        val wcList = if (wcRaw == null) {
             listOf("America/New_York", "Europe/London", "Asia/Dubai", "Asia/Tokyo")
         } else {
             wcRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
@@ -172,12 +172,28 @@ class AppPreferences(private val context: Context) {
         }
     }
 
-    suspend fun updateWaterIntake(todayMl: Int, goalMl: Int, epochDay: Long) {
+    suspend fun incrementTasbeeh(): Boolean {
+        var hitTarget = false
         context.dataStore.edit { prefs ->
-            prefs[Keys.WATER_TODAY] = todayMl
-            prefs[Keys.WATER_GOAL] = goalMl
+            val count = ((prefs[Keys.TASBEEH_COUNT] ?: 0) + 1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val target = prefs[Keys.TASBEEH_TARGET] ?: 33
+            prefs[Keys.TASBEEH_COUNT] = count
+            prefs[Keys.TASBEEH_LIFETIME] = (prefs[Keys.TASBEEH_LIFETIME] ?: 0L) + 1
+            hitTarget = target > 0 && count % target == 0
+        }
+        return hitTarget
+    }
+
+    suspend fun addWaterIntake(deltaMl: Int, epochDay: Long) {
+        context.dataStore.edit { prefs ->
+            val current = if (prefs[Keys.WATER_DAY] == epochDay) prefs[Keys.WATER_TODAY] ?: 0 else 0
+            prefs[Keys.WATER_TODAY] = (current + deltaMl).coerceIn(0, 10000)
             prefs[Keys.WATER_DAY] = epochDay
         }
+    }
+
+    suspend fun setWaterGoal(goalMl: Int) {
+        context.dataStore.edit { it[Keys.WATER_GOAL] = goalMl.coerceIn(500, 6000) }
     }
 
     suspend fun updatePrayerSettings(

@@ -224,7 +224,7 @@ object AppletRegistry {
         ),
         AppletMeta(
             id = "zakat_money",
-            route = "applet/zakat",
+            route = "applet/zakat/money",
             title = "Zakat Calculator",
             subtitle = "Nisab threshold & 2.5% wealth due",
             category = AppletCategory.MONEY,
@@ -296,7 +296,7 @@ object AppletRegistry {
             id = "prayer_times",
             route = "applet/prayer_times",
             title = "Prayer Times & Ramadan",
-            subtitle = "Salah timetable, Azan, Sehri & Iftar",
+            subtitle = "Salah timetable, prayer alerts, Sehri & Iftar",
             category = AppletCategory.ISLAMIC,
             icon = Icons.Rounded.Mosque,
             keywords = listOf("fajr", "dhuhr", "asr", "maghrib", "isha", "azan", "ramadan", "sehri", "iftar")
@@ -446,7 +446,7 @@ object AppletRegistry {
         ),
         AppletMeta(
             id = "household_appliance",
-            route = "applet/calc_energy",
+            route = "applet/calc_energy/appliance",
             title = "Appliance Power Cost",
             subtitle = "Wattage & monthly electricity bill",
             category = AppletCategory.HOUSEHOLD,
@@ -455,7 +455,7 @@ object AppletRegistry {
         ),
         AppletMeta(
             id = "household_temp_units",
-            route = "applet/unit_converter",
+            route = "applet/unit_converter/kitchen",
             title = "Kitchen & Temp Converter",
             subtitle = "Oven °C/°F, cups, grams & volume",
             category = AppletCategory.HOUSEHOLD,

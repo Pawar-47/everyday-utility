@@ -31,6 +31,7 @@ object ExpressionEvaluator {
             .replace("√", "sqrt")
             .trim()
         if (cleaned.isBlank()) return EvalResult.Error("Empty")
+        if (cleaned.length > 256) return EvalResult.Error("Expression is too long")
 
         return try {
             val tokens = tokenize(cleaned)
@@ -42,8 +43,7 @@ object ExpressionEvaluator {
             if (result.isNaN() || result.isInfinite()) {
                 return EvalResult.Error("Math error")
             }
-            val normalized = if (abs(result) < 1e-12) 0.0 else result
-            EvalResult.Success(normalized, formatNumber(normalized))
+            EvalResult.Success(result, formatNumber(result))
         } catch (e: IllegalArgumentException) {
             EvalResult.Error(e.message ?: "Invalid expression")
         } catch (_: Exception) {
@@ -54,7 +54,7 @@ object ExpressionEvaluator {
     fun formatNumber(value: Double): String {
         if (value.isNaN() || value.isInfinite()) return "Error"
         val roundedInt = kotlin.math.round(value)
-        if (abs(value - roundedInt) < 1e-10 && abs(roundedInt) < 1e15) {
+        if (value == roundedInt && abs(roundedInt) < 1e15) {
             return roundedInt.toLong().toString()
         }
         val absVal = abs(value)
@@ -171,7 +171,7 @@ object ExpressionEvaluator {
                     if (t.symbol == "*") {
                         value *= rhs
                     } else {
-                        if (abs(rhs) < 1e-15) throw IllegalArgumentException("Cannot divide by 0")
+                        if (rhs == 0.0) throw IllegalArgumentException("Cannot divide by 0")
                         value /= rhs
                     }
                 } else {

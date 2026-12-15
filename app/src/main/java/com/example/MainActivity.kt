@@ -1,5 +1,7 @@
 package com.example
 
+import com.example.domain.UnitCategory
+
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -470,24 +472,31 @@ private fun EverydayRoot(homeVm: HomeViewModel) {
                             GroceryRecipeScreen(prefs.currencySymbol, "grocery_recipe_calc" in prefs.favoriteAppletIds, { homeVm.toggleFavorite("grocery_recipe_calc") }) { navController.popBackStack() }
                         }
 
+                        // Alternate entry points retain their own favorite and open the relevant mode.
+                        composable("applet/calc_energy/appliance") {
+                            FuelElectricityScreen(prefs.currencySymbol, "household_appliance" in prefs.favoriteAppletIds,
+                                { homeVm.toggleFavorite("household_appliance") }, initialTab = 1) { navController.popBackStack() }
+                        }
+                        composable("applet/unit_converter/kitchen") {
+                            UnitConverterScreen("household_temp_units" in prefs.favoriteAppletIds,
+                                { homeVm.toggleFavorite("household_temp_units") }, initialCategory = UnitCategory.COOKING) { navController.popBackStack() }
+                        }
+                        composable("applet/zakat/money") {
+                            ZakatScreen(prefs.currencySymbol, "zakat_money" in prefs.favoriteAppletIds,
+                                { homeVm.toggleFavorite("zakat_money") }) { navController.popBackStack() }
+                        }
+
                         // H. Simple Personal Reminders
                         composable(
                             route = "applet/life_reminders/{tab}",
                             arguments = listOf(navArgument("tab") { type = NavType.StringType })
                         ) { entry ->
                             val tabKey = entry.arguments?.getString("tab") ?: "MEDICATION"
-                            val favId = when (tabKey) {
-                                "WATER" -> "life_water"
-                                "WARRANTY" -> "life_warranty"
-                                "SUBSCRIPTION" -> "life_subscription"
-                                "DOCUMENT" -> "life_document"
-                                else -> "life_meds"
-                            }
                             LifeRemindersScreen(
                                 initialTabKey = tabKey,
                                 vm = productivityVm,
-                                isFavorite = favId in prefs.favoriteAppletIds,
-                                onToggleFavorite = { homeVm.toggleFavorite(favId) },
+                                favoriteAppletIds = prefs.favoriteAppletIds,
+                                onToggleFavorite = homeVm::toggleFavorite,
                                 onBack = { navController.popBackStack() }
                             )
                         }

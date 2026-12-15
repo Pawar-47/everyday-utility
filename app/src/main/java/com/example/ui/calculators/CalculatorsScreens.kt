@@ -343,8 +343,10 @@ fun DateAgeScreen(
                     var offsetModeAdd by remember { mutableStateOf(true) }
 
                     val daysDiff = kotlin.math.abs(ChronoUnit.DAYS.between(start, end))
-                    val offsetVal = offsetDays.toLongOrNull() ?: 0L
-                    val shifted = if (offsetModeAdd) start.plusDays(offsetVal) else start.minusDays(offsetVal)
+                    val offsetVal = offsetDays.toLongOrNull()?.takeIf { it >= 0 }
+                    val shifted = offsetVal?.let { days ->
+                        runCatching { if (offsetModeAdd) start.plusDays(days) else start.minusDays(days) }.getOrNull()
+                    }
 
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         TonalSectionCard {
@@ -372,7 +374,7 @@ fun DateAgeScreen(
                             Spacer(Modifier.height(8.dp))
                             NumField(offsetDays, { offsetDays = it }, "Days", Modifier.fillMaxWidth())
                             Spacer(Modifier.height(10.dp))
-                            ResultBanner("Result Date", shifted.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")))
+                            ResultBanner("Result Date", shifted?.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")) ?: "Enter a valid day count")
                         }
                     }
                 }
@@ -571,9 +573,10 @@ fun LoanInterestScreen(
 fun UnitConverterScreen(
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
+    initialCategory: UnitCategory = UnitCategory.LENGTH,
     onBack: () -> Unit
 ) {
-    var category by remember { mutableStateOf(UnitCategory.LENGTH) }
+    var category by remember(initialCategory) { mutableStateOf(initialCategory) }
     val units = remember(category) { UnitConverterEngine.unitsByCategory[category].orEmpty() }
     var fromId by remember(category) { mutableStateOf(units.firstOrNull()?.id ?: "") }
     var toId by remember(category) { mutableStateOf(units.getOrNull(1)?.id ?: units.firstOrNull()?.id ?: "") }
@@ -666,9 +669,10 @@ fun FuelElectricityScreen(
     currencySymbol: String,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
+    initialTab: Int = 0,
     onBack: () -> Unit
 ) {
-    var tab by remember { mutableIntStateOf(0) } // 0=Fuel, 1=Electricity
+    var tab by remember(initialTab) { mutableIntStateOf(initialTab) } // 0=Fuel, 1=Electricity
 
     AppletScaffold(
         title = "Fuel & Electricity Cost",
@@ -774,8 +778,16 @@ fun NumField(
     OutlinedTextField(
         value = value,
         onValueChange = { next ->
-            if (next.isEmpty() || next.matches(Regex("^-?\\d*\\.?\\d*$"))) {
-                onValueChange(next)
+            // Numeric parsers consume ASCII decimals; normalize common localized keyboard input.
+            val normalized = next.map { c ->
+                when (c) {
+                    ',', '٫' -> '.'
+                    '−' -> '-'
+                    else -> Character.digit(c, 10).takeIf { it >= 0 }?.digitToChar() ?: c
+                }
+            }.joinToString("")
+            if (normalized.length <= 32 && normalized.matches(Regex("^-?[0-9]*\\.?[0-9]*$"))) {
+                onValueChange(normalized)
             }
         },
         label = { Text(label, maxLines = 1) },

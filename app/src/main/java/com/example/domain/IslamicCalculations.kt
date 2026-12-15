@@ -45,16 +45,19 @@ enum class HighLatRule(val id: String, val label: String) {
 
 data class DailyPrayerSchedule(
     val date: LocalDate,
-    val imsak: LocalTime,
-    val fajr: LocalTime,
-    val sunrise: LocalTime,
+    val imsak: LocalTime?,
+    val fajr: LocalTime?,
+    val sunrise: LocalTime?,
     val dhuhr: LocalTime,
-    val asr: LocalTime,
-    val maghrib: LocalTime,
-    val isha: LocalTime,
+    val asr: LocalTime?,
+    val maghrib: LocalTime?,
+    val isha: LocalTime?,
     val solarNoon: LocalTime,
-    val dayLengthMinutes: Int
+    val dayLengthMinutes: Int?,
+    internal val prayerMinutes: Map<String, Long>
 )
+
+data class PrayerOccurrence(val name: String, val time: ZonedDateTime, val scheduleDate: LocalDate)
 
 data class HijriDate(
     val year: Int,
@@ -140,7 +143,7 @@ object IslamicCalculations {
         }
 
         // Apply High-Latitude adjustment if Fajr or Isha is NaN or extreme
-        if (highLatRule != HighLatRule.NONE) {
+        if (highLatRule != HighLatRule.NONE && sunrise.isFinite() && sunset.isFinite()) {
             val nightDuration = timeDiffHours(sunset, sunrise)
             if (fajr.isNaN() || timeDiffHours(fajr, sunrise) > nightPortion(highLatRule, method.fajrAngle) * nightDuration) {
                 fajr = sunrise - nightPortion(highLatRule, method.fajrAngle) * nightDuration
@@ -152,62 +155,56 @@ object IslamicCalculations {
             }
         }
 
-        fun toLocalHours(utcHours: Double): Double {
-            return fixHour(utcHours + tzHours - longitude / 15.0)
-        }
-
-        val fajrLocal = hoursToLocalTime(toLocalHours(fajr), offsets.getOrElse(0) { 0 })
-        val imsakLocal = fajrLocal.minusMinutes(10)
-        val sunriseLocal = hoursToLocalTime(toLocalHours(sunrise), 0)
-        val dhuhrLocal = hoursToLocalTime(toLocalHours(dhuhr), offsets.getOrElse(1) { 0 })
-        val asrLocal = hoursToLocalTime(toLocalHours(asr), offsets.getOrElse(2) { 0 })
-        val maghribLocal = hoursToLocalTime(toLocalHours(maghrib), offsets.getOrElse(3) { 0 })
-        val ishaLocal = hoursToLocalTime(toLocalHours(isha), offsets.getOrElse(4) { 0 })
-        val solarNoonLocal = hoursToLocalTime(toLocalHours(dhuhr), 0)
-        val dayLenMin = (timeDiffHours(sunrise, sunset) * 60.0).roundToInt().coerceIn(0, 1440)
+        val rawZoneShift = tzHours - longitude / 15.0
+        val localZoneShift = rawZoneShift - 24.0 * kotlin.math.round(rawZoneShift / 24.0)
+        fun localMinutes(hours: Double, offset: Int = 0): Long? = if (hours.isFinite()) {
+            ((hours + localZoneShift) * 60).roundToInt().toLong() + offset
+        } else null
+        fun clockTime(minutes: Long?): LocalTime? = minutes?.let { LocalTime.MIDNIGHT.plusMinutes(it) }
+        val prayers = listOfNotNull(
+            localMinutes(fajr, offsets.getOrElse(0) { 0 })?.let { "Fajr" to it },
+            localMinutes(dhuhr, offsets.getOrElse(1) { 0 })?.let { "Dhuhr" to it },
+            localMinutes(asr, offsets.getOrElse(2) { 0 })?.let { "Asr" to it },
+            localMinutes(maghrib, offsets.getOrElse(3) { 0 })?.let { "Maghrib" to it },
+            localMinutes(isha, offsets.getOrElse(4) { 0 })?.let { "Isha" to it }
+        ).toMap()
+        val dayLength = if (sunrise.isFinite() && sunset.isFinite()) {
+            (timeDiffHours(sunrise, sunset) * 60).roundToInt()
+        } else null
 
         return DailyPrayerSchedule(
             date = date,
-            imsak = imsakLocal,
-            fajr = fajrLocal,
-            sunrise = sunriseLocal,
-            dhuhr = dhuhrLocal,
-            asr = asrLocal,
-            maghrib = maghribLocal,
-            isha = ishaLocal,
-            solarNoon = solarNoonLocal,
-            dayLengthMinutes = dayLenMin
+            imsak = clockTime(prayers["Fajr"]?.minus(10)),
+            fajr = clockTime(prayers["Fajr"]),
+            sunrise = clockTime(localMinutes(sunrise)),
+            dhuhr = checkNotNull(clockTime(prayers["Dhuhr"])),
+            asr = clockTime(prayers["Asr"]),
+            maghrib = clockTime(prayers["Maghrib"]),
+            isha = clockTime(prayers["Isha"]),
+            solarNoon = checkNotNull(clockTime(localMinutes(dhuhr))),
+            dayLengthMinutes = dayLength,
+            prayerMinutes = prayers
         )
     }
 
-    fun calculateTodayPrayerMillis(prefs: UserPreferencesState): List<Pair<String, Long>> {
+    fun nextPrayerOccurrences(
+        prefs: UserPreferencesState,
+        now: java.time.Instant = java.time.Instant.now()
+    ): List<PrayerOccurrence> {
         val zone = runCatching { ZoneId.of(prefs.prayerTimeZoneId) }.getOrElse { ZoneId.systemDefault() }
-        val today = LocalDate.now(zone)
+        val today = now.atZone(zone).toLocalDate()
         val method = PrayerCalcMethod.entries.firstOrNull { it.id == prefs.prayerMethodId } ?: PrayerCalcMethod.MWL
         val highLat = HighLatRule.entries.firstOrNull { it.id == prefs.prayerHighLatRule } ?: HighLatRule.ANGLE_BASED
-        val schedule = calculatePrayerTimes(
-            date = today,
-            latitude = prefs.prayerLatitude,
-            longitude = prefs.prayerLongitude,
-            timeZoneId = zone.id,
-            method = method,
-            asrHanafi = prefs.prayerAsrHanafi,
-            highLatRule = highLat,
-            offsets = intArrayOf(
-                prefs.prayerFajrOffset,
-                prefs.prayerDhuhrOffset,
-                prefs.prayerAsrOffset,
-                prefs.prayerMaghribOffset,
-                prefs.prayerIshaOffset
-            )
-        )
-        return listOf(
-            "Fajr" to ZonedDateTime.of(today, schedule.fajr, zone).toInstant().toEpochMilli(),
-            "Dhuhr" to ZonedDateTime.of(today, schedule.dhuhr, zone).toInstant().toEpochMilli(),
-            "Asr" to ZonedDateTime.of(today, schedule.asr, zone).toInstant().toEpochMilli(),
-            "Maghrib" to ZonedDateTime.of(today, schedule.maghrib, zone).toInstant().toEpochMilli(),
-            "Isha" to ZonedDateTime.of(today, schedule.isha, zone).toInstant().toEpochMilli()
-        )
+        val offsets = intArrayOf(prefs.prayerFajrOffset, prefs.prayerDhuhrOffset, prefs.prayerAsrOffset,
+            prefs.prayerMaghribOffset, prefs.prayerIshaOffset)
+        return (-1L..2L).flatMap { day ->
+            val date = today.plusDays(day)
+            val schedule = calculatePrayerTimes(date, prefs.prayerLatitude, prefs.prayerLongitude,
+                zone.id, method, prefs.prayerAsrHanafi, highLat, offsets)
+            schedule.prayerMinutes.map { (name, minutes) ->
+                PrayerOccurrence(name, date.atStartOfDay().plusMinutes(minutes).atZone(zone), date)
+            }
+        }.filter { it.time.toInstant().isAfter(now) }.sortedBy { it.time.toInstant() }.distinctBy { it.name }
     }
 
     private fun nightPortion(rule: HighLatRule, angle: Double): Double = when (rule) {
@@ -288,7 +285,9 @@ object IslamicCalculations {
         val angle = -darccot(shadowFactor + dtan(abs(lat - decl)))
         val num = -dsin(angle) - dsin(decl) * dsin(lat)
         val den = dcos(decl) * dcos(lat)
-        val cosVal = (num / den).coerceIn(-1.0, 1.0)
+        if (abs(den) < 1e-10) return Double.NaN
+        val cosVal = num / den
+        if (cosVal !in -1.0..1.0) return Double.NaN
         val t = darccos(cosVal) / 15.0
         return noon + t
     }
@@ -377,7 +376,7 @@ object IslamicCalculations {
         val gross = (cashAndBank + goldValue + silverValue + investmentsAndShares + businessInventory)
             .coerceAtLeast(0.0)
         val net = (gross - shortTermLiabilities.coerceAtLeast(0.0)).coerceAtLeast(0.0)
-        val eligible = net >= nisabThreshold && net > 0
+        val eligible = nisabThreshold.isFinite() && nisabThreshold > 0 && net.isFinite() && net >= nisabThreshold
         val due = if (eligible) net * 0.025 else 0.0
         return ZakatResult(gross, net, nisabThreshold, eligible, due)
     }

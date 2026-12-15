@@ -4,8 +4,8 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
-import android.hardware.Sensor
-import android.hardware.SensorEvent
+import android.hardware.GeomagneticField
+import android.hardware.Sensorimport android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.location.LocationManager
@@ -82,7 +82,6 @@ import com.example.domain.HighLatRule
 import com.example.domain.IslamicCalculations
 import com.example.domain.PrayerCalcMethod
 import com.example.domain.ReferenceData
-import com.example.system.AlarmScheduler
 import com.example.ui.calculators.KeyValueRow
 import com.example.ui.calculators.NumField
 import com.example.ui.calculators.ResultBanner
@@ -122,12 +121,11 @@ fun PrayerTimesScreen(
     val scope = rememberCoroutineScope()
 
     var tab by remember { mutableIntStateOf(0) } // 0=Today, 1=Monthly, 2=Ramadan, 3=Settings
-    var nowTime by remember { mutableStateOf(LocalTime.now()) }
+    var now by remember { mutableStateOf(java.time.Instant.now()) }
     LaunchedEffect(Unit) {
         while (true) {
+            now = java.time.Instant.now()
             delay(1000L)
-            val zone = runCatching { ZoneId.of(prefs.prayerTimeZoneId) }.getOrElse { ZoneId.systemDefault() }
-            nowTime = LocalTime.now(zone)
         }
     }
 
@@ -155,7 +153,6 @@ fun PrayerTimesScreen(
                 prefs.prayerTimeZoneId, prefs.prayerMethodId, prefs.prayerAsrHanafi,
                 prefs.prayerHighLatRule, offsets, granted
             )
-            AlarmScheduler.schedulePrayerAlerts(app, granted, IslamicCalculations.calculateTodayPrayerMillis(prefs))
         }
     }
 
@@ -203,8 +200,12 @@ fun PrayerTimesScreen(
                         "Maghrib" to todaySchedule.maghrib,
                         "Isha" to todaySchedule.isha
                     )
-                    val upcoming = list.filter { it.first != "Sunrise" }.firstOrNull { it.second.isAfter(nowTime) } ?: ("Fajr (Tomorrow)" to todaySchedule.fajr)
-                    val dur = Duration.between(nowTime, upcoming.second).let { if (it.isNegative) it.plusHours(24) else it }
+                    val minute = now.epochSecond / 60
+                    val upcoming = remember(prefs, minute) { IslamicCalculations.nextPrayerOccurrences(prefs, now).firstOrNull() }
+                    val upcomingLabel = upcoming?.let {
+                        if (it.time.toLocalDate().isAfter(today)) "${it.name} (Tomorrow)" else it.name
+                    } ?: "Unavailable"
+                    val dur = upcoming?.let { Duration.between(now, it.time.toInstant()).coerceAtLeast(Duration.ZERO) } ?: Duration.ZERO
                     val hrs = dur.toHours()
                     val mins = dur.toMinutes() % 60
                     val secs = dur.seconds % 60
@@ -222,8 +223,8 @@ fun PrayerTimesScreen(
                                 }
                             }
                             Spacer(Modifier.height(10.dp))
-                            Text("Next: ${upcoming.first}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text(
+                            Text("Next: $upcomingLabel", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            if (upcoming != null) Text(
                                 text = String.format(Locale.US, "in %02d:%02d:%02d", hrs, mins, secs),
                                 style = MaterialTheme.typography.displaySmall.copy(fontFamily = JetBrainsMono),
                                 fontWeight = FontWeight.Bold
@@ -245,7 +246,6 @@ fun PrayerTimesScreen(
                                                     prefs.prayerTimeZoneId, prefs.prayerMethodId, prefs.prayerAsrHanafi,
                                                     prefs.prayerHighLatRule, offsets, enable
                                                 )
-                                                AlarmScheduler.schedulePrayerAlerts(app, enable, IslamicCalculations.calculateTodayPrayerMillis(prefs))
                                             }
                                         }
                                     }
@@ -258,7 +258,7 @@ fun PrayerTimesScreen(
                     item {
                         OemGroupedCard {
                             list.forEachIndexed { idx, (name, time) ->
-                                val isNext = name == upcoming.first
+                                val isNext = name == upcoming?.name && upcoming?.scheduleDate == today
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -287,7 +287,7 @@ fun PrayerTimesScreen(
                                         }
                                     }
                                     Text(
-                                        time.format(fmt),
+                                        time?.format(fmt) ?: "Unavailable",
                                         style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMono),
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (isNext) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
@@ -325,11 +325,11 @@ fun PrayerTimesScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(d.format(DateTimeFormatter.ofPattern("MMM d")), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                                    Text("F ${s.fajr.format(fmt)}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono))
+                                    Text("F ${s.fajr.formatOrUnavailable(fmt)}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono))
                                     Text("D ${s.dhuhr.format(fmt)}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono))
-                                    Text("A ${s.asr.format(fmt)}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono))
-                                    Text("M ${s.maghrib.format(fmt)}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono))
-                                    Text("I ${s.isha.format(fmt)}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono))
+                                    Text("A ${s.asr.formatOrUnavailable(fmt)}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono))
+                                    Text("M ${s.maghrib.formatOrUnavailable(fmt)}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono))
+                                    Text("I ${s.isha.formatOrUnavailable(fmt)}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono))
                                 }
                                 if (offset < 13L) OemGroupDivider()
                             }
@@ -347,7 +347,7 @@ fun PrayerTimesScreen(
                             Text(prefs.prayerCityName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "Today's Sehri Ends (Fajr): ${todaySchedule.fajr.format(fmt)} • Imsak: ${todaySchedule.imsak.format(fmt)}\nToday's Iftar (Maghrib): ${todaySchedule.maghrib.format(fmt)}",
+                                "Today's Sehri Ends (Fajr): ${todaySchedule.fajr.formatOrUnavailable(fmt)} • Imsak: ${todaySchedule.imsak.formatOrUnavailable(fmt)}\nToday's Iftar (Maghrib): ${todaySchedule.maghrib.formatOrUnavailable(fmt)}",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -365,7 +365,7 @@ fun PrayerTimesScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text("Ramadan $rDay (${gDate.format(DateTimeFormatter.ofPattern("MMM d"))})", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
-                                    Text("Sehri ${s.fajr.format(fmt)} • Iftar ${s.maghrib.format(fmt)}", style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono))
+                                    Text("Sehri ${s.fajr.formatOrUnavailable(fmt)} • Iftar ${s.maghrib.formatOrUnavailable(fmt)}", style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono))
                                 }
                                 if (rDay < daysInRamadan) OemGroupDivider()
                             }
@@ -541,7 +541,11 @@ fun QiblaScreen(
             (sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null && sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD) != null)
     }
 
+    val declination = remember(prefs.prayerLatitude, prefs.prayerLongitude, LocalDate.now()) {
+        GeomagneticField(prefs.prayerLatitude.toFloat(), prefs.prayerLongitude.toFloat(), 0f, System.currentTimeMillis()).declination
+    }
     var azimuth by remember { mutableFloatStateOf(0f) }
+    var headingReady by remember { mutableStateOf(false) }
     DisposableEffect(hasSensor) {
         if (!hasSensor) return@DisposableEffect onDispose {}
         val rotM = FloatArray(9)
@@ -557,7 +561,8 @@ fun QiblaScreen(
                         SensorManager.getRotationMatrixFromVector(rotM, e.values)
                         SensorManager.getOrientation(rotM, ori)
                         val deg = ((Math.toDegrees(ori[0].toDouble()) + 360.0) % 360.0).toFloat()
-                        azimuth = smoothAngle(azimuth, deg, 0.2f)
+                        azimuth = if (headingReady) smoothAngle(azimuth, deg, 0.2f) else deg
+                        headingReady = true
                     }
                     Sensor.TYPE_ACCELEROMETER -> { System.arraycopy(e.values, 0, acc, 0, 3); hasA = true }
                     Sensor.TYPE_MAGNETIC_FIELD -> {
@@ -566,7 +571,8 @@ fun QiblaScreen(
                             if (SensorManager.getRotationMatrix(rotM, null, acc, mag)) {
                                 SensorManager.getOrientation(rotM, ori)
                                 val deg = ((Math.toDegrees(ori[0].toDouble()) + 360.0) % 360.0).toFloat()
-                                azimuth = smoothAngle(azimuth, deg, 0.2f)
+                                azimuth = if (headingReady) smoothAngle(azimuth, deg, 0.2f) else deg
+                        headingReady = true
                             }
                         }
                     }
@@ -589,9 +595,10 @@ fun QiblaScreen(
     val distanceKm = remember(prefs.prayerLatitude, prefs.prayerLongitude) {
         IslamicCalculations.calculateDistanceToKaabaKm(prefs.prayerLatitude, prefs.prayerLongitude)
     }
-    val relAngle = ((qiblaBearing - azimuth) + 360f) % 360f
+    val trueHeading = (azimuth + declination + 360f) % 360f
+    val relAngle = ((qiblaBearing - trueHeading) + 360f) % 360f
     val turnDelta = if (relAngle > 180f) relAngle - 360f else relAngle
-    val aligned = abs(turnDelta) <= 4f
+    val aligned = headingReady && abs(turnDelta) <= 4f
 
     AppletScaffold(
         title = "Qibla Finder",
@@ -648,7 +655,7 @@ fun QiblaScreen(
                     )
                     drawCircle(color = surfaceContainerColor, radius = r - 22.dp.toPx())
 
-                    rotate(degrees = if (hasSensor) -azimuth else 0f) {
+                    rotate(degrees = if (headingReady) -trueHeading else 0f) {
                         for (deg in 0 until 360 step 15) {
                             val rad = Math.toRadians(deg.toDouble() - 90.0)
                             val inner = r - if (deg % 90 == 0) 16.dp.toPx() else 9.dp.toPx()
@@ -687,6 +694,7 @@ fun QiblaScreen(
                 Text(
                     text = when {
                         !hasSensor -> "Magnetometer unavailable on this device. Face ${String.format(Locale.US, "%.0f°", qiblaBearing)} clockwise from true North."
+                        !headingReady -> "Waiting for a compass reading… Hold your phone flat."
                         aligned -> "Aligned with Qibla"
                         turnDelta > 0 -> "Rotate ${turnDelta.toInt()}° clockwise (right)"
                         else -> "Rotate ${(-turnDelta).toInt()}° counter-clockwise (left)"
@@ -929,12 +937,7 @@ fun TasbeehScreen(
                         .size(252.dp)
                         .clip(CircleShape)
                         .clickable {
-                            val nextCount = prefs.tasbeehCount + 1
-                            val hitTarget = prefs.tasbeehTarget > 0 && nextCount % prefs.tasbeehTarget == 0
-                            vibrateTap(hitTarget)
-                            scope.launch {
-                                app.preferences.updateTasbeeh(nextCount, prefs.tasbeehTarget, prefs.tasbeehLifetime + 1, prefs.tasbeehPhrase, prefs.tasbeehHaptic)
-                            }
+                            scope.launch { vibrateTap(app.preferences.incrementTasbeeh()) }
                         }
                         .testTag("tasbeeh_tap_circle")
                 ) {
@@ -1154,7 +1157,9 @@ fun ZakatScreen(
                     KeyValueRow("Total Gross Assets", "$currencySymbol${String.format(Locale.US, "%,.2f", result.totalAssets)}")
                     KeyValueRow("Net Zakatable Wealth", "$currencySymbol${String.format(Locale.US, "%,.2f", result.netZakatableWealth)}")
                     KeyValueRow("Nisab Threshold", "$currencySymbol${String.format(Locale.US, "%,.2f", result.nisabThreshold)}")
-                    KeyValueRow("Status", if (result.isEligible) "Above Nisab — Zakat Applicable" else "Below Nisab")
+                        Text(if (nisab > 0 && nisab.isFinite()) {
+                            if (result.isEligible) "At or above Nisab — Zakat applicable" else "Below Nisab"
+                        } else "Enter a positive market price for the selected metal")
                 }
             }
 
@@ -1197,3 +1202,6 @@ fun ZakatScreen(
         }
     }
 }
+
+
+private fun LocalTime?.formatOrUnavailable(formatter: DateTimeFormatter): String = this?.format(formatter) ?: "—"

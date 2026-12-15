@@ -8,6 +8,7 @@ import android.hardware.camera2.CameraManager
 import android.media.RingtoneManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
@@ -81,6 +82,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.domain.ExpressionEvaluator
+import com.example.domain.randomIntegers
 import com.example.domain.ReferenceData
 import com.example.domain.UnitCategory
 import com.example.domain.UnitConverterEngine
@@ -176,7 +178,7 @@ fun PasswordRandomScreen(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                                     modifier = Modifier.size(40.dp).clip(CircleShape).clickable {
-                                        copyToClipboard(context, "Password", password)
+                                        copyToClipboard(context, "Password", password, sensitive = true)
                                     }
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
@@ -222,6 +224,7 @@ fun PasswordRandomScreen(
                     var countStr by remember { mutableStateOf("5") }
                     var unique by remember { mutableStateOf(true) }
                     var results by remember { mutableStateOf(listOf<Int>()) }
+                    var randomError by remember { mutableStateOf(false) }
 
                     TonalSectionCard {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -234,21 +237,26 @@ fun PasswordRandomScreen(
                         Spacer(Modifier.height(12.dp))
                         Button(
                             onClick = {
-                                val mn = minStr.toIntOrNull() ?: 1
-                                val mx = (maxStr.toIntOrNull() ?: 100).coerceAtLeast(mn)
-                                val cnt = (countStr.toIntOrNull() ?: 1).coerceIn(1, 50)
-                                val rng = SecureRandom()
-                                val rangeSize = (mx - mn + 1).coerceAtLeast(1)
-                                results = if (unique && cnt <= rangeSize && rangeSize <= 10000) {
-                                    (mn..mx).shuffled(rng).take(cnt)
+                                val min = minStr.toIntOrNull()
+                                val max = maxStr.toIntOrNull()
+                                val count = countStr.toIntOrNull()
+                                val valid = min != null && max != null && count != null && min <= max &&
+                                    count in 1..50 && (!unique || count.toLong() <= max.toLong() - min + 1)
+                                if (valid) {
+                                    results = randomIntegers(checkNotNull(min), checkNotNull(max), checkNotNull(count), unique, SecureRandom())
+                                    randomError = false
                                 } else {
-                                    List(cnt) { mn + rng.nextInt(rangeSize) }
+                                    results = emptyList()
+                                    randomError = true
                                 }
                             },
                             shape = CircleShape,
                             modifier = Modifier.fillMaxWidth().height(48.dp)
                         ) {
                             Text("Generate Numbers")
+                        }
+                        if (randomError) {
+                            Text("Enter whole-number bounds and a count from 1 to 50. For unique results, the range must contain at least that many numbers.", color = MaterialTheme.colorScheme.error)
                         }
                         if (results.isNotEmpty()) {
                             Spacer(Modifier.height(14.dp))
@@ -339,7 +347,8 @@ data class TimerItem(
     val label: String,
     val totalSeconds: Int,
     val remainingSeconds: Int,
-    val isRunning: Boolean
+    val isRunning: Boolean,
+    val deadlineMs: Long = 0L
 )
 
 @Composable
@@ -356,14 +365,14 @@ fun TimersStopwatchScreen(
     var swElapsedMs by remember { mutableLongStateOf(0L) }
     val laps = remember { mutableStateListOf<Long>() }
 
+    var swLastTick by remember { mutableLongStateOf(0L) }
     LaunchedEffect(swRunning) {
         if (!swRunning) return@LaunchedEffect
-        var last = System.currentTimeMillis()
         while (swRunning) {
+            val now = SystemClock.elapsedRealtime()
+            swElapsedMs += now - swLastTick
+            swLastTick = now
             delay(30L)
-            val now = System.currentTimeMillis()
-            swElapsedMs += (now - last)
-            last = now
         }
     }
 
@@ -376,22 +385,22 @@ fun TimersStopwatchScreen(
     }
     LaunchedEffect(timers.any { it.isRunning }) {
         while (timers.any { it.isRunning }) {
-            delay(1000L)
+            val now = SystemClock.elapsedRealtime()
             for (i in timers.indices) {
                 val t = timers[i]
-                if (t.isRunning && t.remainingSeconds > 0) {
-                    val next = t.remainingSeconds - 1
-                    if (next == 0) {
-                        runCatching {
-                            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                            RingtoneManager.getRingtone(context, uri)?.play()
-                        }
-                        timers[i] = t.copy(remainingSeconds = 0, isRunning = false)
-                    } else {
-                        timers[i] = t.copy(remainingSeconds = next)
+                if (!t.isRunning) continue
+                val next = secondsUntil(t.deadlineMs, now)
+                if (next == 0) {
+                    timers[i] = t.copy(remainingSeconds = 0, isRunning = false, deadlineMs = 0)
+                    runCatching {
+                        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                        RingtoneManager.getRingtone(context, uri)?.play()
                     }
+                } else if (next != t.remainingSeconds) {
+                    timers[i] = t.copy(remainingSeconds = next)
                 }
             }
+            delay(150L)
         }
     }
 
@@ -436,7 +445,16 @@ fun TimersStopwatchScreen(
                                     Text(if (swRunning) "Lap" else "Reset")
                                 }
                                 Button(
-                                    onClick = { swRunning = !swRunning },
+                                    onClick = {
+                                        if (swRunning) {
+                                            swElapsedMs += (SystemClock.elapsedRealtime() - swLastTick).coerceAtLeast(0L)
+                                            swRunning = false
+                                        } else {
+                                            val now = SystemClock.elapsedRealtime()
+                                            swLastTick = now
+                                            swRunning = true
+                                        }
+                                    },
                                     shape = CircleShape,
                                     modifier = Modifier.weight(1f).height(48.dp)
                                 ) {
@@ -485,7 +503,8 @@ fun TimersStopwatchScreen(
                                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                                             modifier = Modifier.clip(CircleShape).clickable {
                                                 val secs = m * 60
-                                                timers.add(TimerItem(System.nanoTime(), "$m min Timer", secs, secs, true))
+                                                 timers.add(TimerItem(System.nanoTime(), "$m min Timer", secs, secs, true,
+                                                     SystemClock.elapsedRealtime() + secs * 1000L))
                                             }
                                         ) {
                                             Text(
@@ -530,7 +549,16 @@ fun TimersStopwatchScreen(
                                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
                                         modifier = Modifier.size(40.dp).clip(CircleShape).clickable {
                                             val i = timers.indexOfFirst { it.id == t.id }
-                                            if (i >= 0) timers[i] = t.copy(isRunning = !t.isRunning)
+                                            if (i >= 0) {
+                                                val current = timers[i]
+                                                val now = SystemClock.elapsedRealtime()
+                                                timers[i] = if (current.isRunning) {
+                                                    current.copy(remainingSeconds = secondsUntil(current.deadlineMs, now), isRunning = false, deadlineMs = 0)
+                                                } else {
+                                                    val remaining = current.remainingSeconds.takeIf { it > 0 } ?: current.totalSeconds
+                                                    current.copy(remainingSeconds = remaining, isRunning = true, deadlineMs = now + remaining * 1000L)
+                                                }
+                                            }
                                         }
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
@@ -1180,7 +1208,7 @@ fun SpeedTestScreen(
                         val t0 = System.nanoTime()
                         val req = Request.Builder().url("https://speed.cloudflare.com/__down?bytes=0").build()
                         client.newCall(req).execute().use { resp ->
-                            resp.body?.close()
+                            resp.requireSuccessfulSpeedResponse()
                         }
                         latencies.add((System.nanoTime() - t0) / 1_000_000.0)
                     }
@@ -1193,6 +1221,7 @@ fun SpeedTestScreen(
                     var totalBytes = 0L
                     val req = Request.Builder().url("https://speed.cloudflare.com/__down?bytes=5000000").build()
                     client.newCall(req).execute().use { resp ->
+                        resp.requireSuccessfulSpeedResponse()
                         val stream = resp.body?.byteStream()
                         val buf = ByteArray(32 * 1024)
                         if (stream != null) {
@@ -1215,7 +1244,7 @@ fun SpeedTestScreen(
                     val body = bytes.toRequestBody("application/octet-stream".toMediaType())
                     val t0 = System.nanoTime()
                     val req = Request.Builder().url("https://speed.cloudflare.com/__up").post(body).build()
-                    client.newCall(req).execute().use { it.body?.close() }
+                    client.newCall(req).execute().use { it.requireSuccessfulSpeedResponse() }
                     val secs = ((System.nanoTime() - t0) / 1_000_000_000.0).coerceAtLeast(0.01)
                     (payloadSize * 8.0) / (secs * 1_000_000.0)
                 }
@@ -1308,3 +1337,12 @@ private fun formatStopwatchMs(ms: Long): String {
     val cs = (ms % 1000) / 10
     return String.format(Locale.US, "%02d:%02d.%02d", min, sec, cs)
 }
+
+
+private fun okhttp3.Response.requireSuccessfulSpeedResponse() {
+    if (!isSuccessful) throw java.io.IOException("Test server returned HTTP $code")
+}
+
+
+private fun secondsUntil(deadlineMs: Long, now: Long): Int =
+    ((deadlineMs - now).coerceAtLeast(0L).plus(999L) / 1000L).toInt()

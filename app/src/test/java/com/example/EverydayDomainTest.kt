@@ -98,11 +98,16 @@ class EverydayDomainTest {
             "Asia/Riyadh",
             PrayerCalcMethod.UMM_AL_QURA
         )
-        assertTrue(schedule.fajr.isBefore(schedule.sunrise))
-        assertTrue(schedule.sunrise.isBefore(schedule.dhuhr))
-        assertTrue(schedule.dhuhr.isBefore(schedule.asr))
-        assertTrue(schedule.asr.isBefore(schedule.maghrib))
-        assertTrue(schedule.maghrib.isBefore(schedule.isha))
+        val fajr = requireNotNull(schedule.fajr)
+        val sunrise = requireNotNull(schedule.sunrise)
+        val asr = requireNotNull(schedule.asr)
+        val maghrib = requireNotNull(schedule.maghrib)
+        val isha = requireNotNull(schedule.isha)
+        assertTrue(fajr.isBefore(sunrise))
+        assertTrue(sunrise.isBefore(schedule.dhuhr))
+        assertTrue(schedule.dhuhr.isBefore(asr))
+        assertTrue(asr.isBefore(maghrib))
+        assertTrue(maghrib.isBefore(isha))
 
         val zakatAbove = IslamicCalculations.calculateZakat(10000.0, 0.0, 0.0, 0.0, 0.0, 2000.0, 700.0)
         assertTrue(zakatAbove.isEligible)

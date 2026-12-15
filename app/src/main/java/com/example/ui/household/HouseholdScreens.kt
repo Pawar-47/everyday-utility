@@ -77,7 +77,7 @@ fun HomeMeasureCalcScreen(
                     var widM by remember { mutableStateOf("4.2") }
                     val rooms = remember { mutableStateListOf(Triple("Living Room", 5.0, 4.2)) }
 
-                    val curArea = (lenM.toDoubleOrNull() ?: 0.0) * (widM.toDoubleOrNull() ?: 0.0)
+                    val curArea = (lenM.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0) * (widM.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
                     val totalSqM = rooms.sumOf { it.second * it.third }
                     val totalSqFt = totalSqM * 10.7639104
 
@@ -129,7 +129,7 @@ fun HomeMeasureCalcScreen(
                     var coats by remember { mutableStateOf("2") }
                     var coverage by remember { mutableStateOf("10") }
 
-                    val gross = (wallW.toDoubleOrNull() ?: 0.0) * (wallH.toDoubleOrNull() ?: 0.0)
+                    val gross = (wallW.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0) * (wallH.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
                     val liters = HouseholdCalculatorEngine.paintLitersNeeded(
                         wallAreaSqM = gross,
                         deductionsSqM = doorsWinSqM.toDoubleOrNull() ?: 0.0,
@@ -287,12 +287,18 @@ fun GroceryRecipeScreen(
                     var priceB by remember { mutableStateOf("7.80") }
                     var qtyB by remember { mutableStateOf("1000") }
 
-                    val unitA = (priceA.toDoubleOrNull() ?: 0.0) / ((qtyA.toDoubleOrNull() ?: 1.0).coerceAtLeast(0.001)) * 100.0
-                    val unitB = (priceB.toDoubleOrNull() ?: 0.0) / ((qtyB.toDoubleOrNull() ?: 1.0).coerceAtLeast(0.001)) * 100.0
+                    fun unitPrice(price: String, quantity: String): Double? {
+                        val p = price.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: return null
+                        val q = quantity.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 } ?: return null
+                        return (p / q * 100).takeIf { it.isFinite() }
+                    }
+                    val unitA = unitPrice(priceA, qtyA)
+                    val unitB = unitPrice(priceB, qtyB)
                     val winner = when {
-                        unitA < unitB -> "Option A is cheaper by ${String.format(Locale.US, "%.1f", ((unitB - unitA) / unitB.coerceAtLeast(0.001)) * 100)}%"
-                        unitB < unitA -> "Option B is cheaper by ${String.format(Locale.US, "%.1f", ((unitA - unitB) / unitA.coerceAtLeast(0.001)) * 100)}%"
-                        else -> "Both options have the exact same unit price"
+                        unitA == null || unitB == null -> "Enter valid prices and positive quantities"
+                        unitA < unitB -> "Option A is cheaper by ${String.format(Locale.US, "%.1f", ((unitB - unitA) / unitB) * 100)}%"
+                        unitB < unitA -> "Option B is cheaper by ${String.format(Locale.US, "%.1f", ((unitA - unitB) / unitA) * 100)}%"
+                        else -> "Both options have the same unit price"
                     }
 
                     TonalSectionCard {
@@ -312,8 +318,8 @@ fun GroceryRecipeScreen(
                         Spacer(Modifier.height(14.dp))
                         ResultBanner("Best Value", winner)
                         Spacer(Modifier.height(8.dp))
-                        KeyValueRow("Option A / 100 units", "$currencySymbol${String.format(Locale.US, "%.2f", unitA)}")
-                        KeyValueRow("Option B / 100 units", "$currencySymbol${String.format(Locale.US, "%.2f", unitB)}")
+                        KeyValueRow("Option A / 100 units", unitA?.let { "$currencySymbol${String.format(Locale.US, "%.2f", it)}" } ?: "—")
+                        KeyValueRow("Option B / 100 units", unitB?.let { "$currencySymbol${String.format(Locale.US, "%.2f", it)}" } ?: "—")
                     }
                 }
             } else {
@@ -384,7 +390,7 @@ fun GroceryRecipeScreen(
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                 TextButton(
                                     onClick = {
-                                        val q = newIngQty.toDoubleOrNull() ?: 1.0
+                                        val q = newIngQty.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 } ?: return@TextButton
                                         if (newIngName.isNotBlank()) {
                                             ingredients.add(Triple(newIngName.trim(), q, newIngUnit.trim()))
                                             newIngName = ""

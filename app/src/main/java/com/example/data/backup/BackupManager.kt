@@ -29,7 +29,7 @@ data class BackupSummary(
 
 object BackupManager {
 
-    suspend fun exportJson(db: EverydayDatabase): String {
+    suspend fun exportJson(db: EverydayDatabase): String = db.withTransaction {
         val root = JSONObject()
         root.put("schemaVersion", 1)
         root.put("exportedAtMillis", System.currentTimeMillis())
@@ -172,24 +172,32 @@ object BackupManager {
             }
         })
 
-        return root.toString(2)
+        root.toString(2)
+    }
+
+    internal fun readSections(jsonText: String): Map<String, JSONArray> {
+        val root = JSONObject(jsonText)
+        require(root.opt("schemaVersion")?.toString() == "1") { "Unsupported Everyday backup version." }
+        val names = listOf("tasks", "notes", "shopping", "reminders", "importantDates", "habits",
+            "wallets", "expenseCategories", "transactions", "savingsGoals")
+        return names.associateWith { name ->
+            root.optJSONArray(name) ?: throw IllegalArgumentException("Backup is missing a valid $name section.")
+        }
     }
 
     suspend fun restoreJson(db: EverydayDatabase, jsonText: String): Result<BackupSummary> {
         return runCatching {
-            val root = JSONObject(jsonText)
-            require(root.has("schemaVersion")) { "Invalid Everyday backup file." }
-
-            val tasksArr = root.optJSONArray("tasks") ?: JSONArray()
-            val notesArr = root.optJSONArray("notes") ?: JSONArray()
-            val shopArr = root.optJSONArray("shopping") ?: JSONArray()
-            val remArr = root.optJSONArray("reminders") ?: JSONArray()
-            val datesArr = root.optJSONArray("importantDates") ?: JSONArray()
-            val habitsArr = root.optJSONArray("habits") ?: JSONArray()
-            val walletsArr = root.optJSONArray("wallets") ?: JSONArray()
-            val catsArr = root.optJSONArray("expenseCategories") ?: JSONArray()
-            val txArr = root.optJSONArray("transactions") ?: JSONArray()
-            val goalsArr = root.optJSONArray("savingsGoals") ?: JSONArray()
+            val sections = readSections(jsonText)
+            val tasksArr = sections.getValue("tasks")
+            val notesArr = sections.getValue("notes")
+            val shopArr = sections.getValue("shopping")
+            val remArr = sections.getValue("reminders")
+            val datesArr = sections.getValue("importantDates")
+            val habitsArr = sections.getValue("habits")
+            val walletsArr = sections.getValue("wallets")
+            val catsArr = sections.getValue("expenseCategories")
+            val txArr = sections.getValue("transactions")
+            val goalsArr = sections.getValue("savingsGoals") ?: JSONArray()
 
             db.withTransaction {
                 db.taskDao().deleteAll()

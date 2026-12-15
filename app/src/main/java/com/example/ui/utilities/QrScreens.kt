@@ -130,6 +130,7 @@ fun QrScannerScreen(
 
     var latestValue by remember { mutableStateOf<String?>(null) }
     var latestFormat by remember { mutableStateOf("") }
+    var scanError by remember { mutableStateOf<String?>(null) }
     var torchOn by remember { mutableStateOf(false) }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
 
@@ -162,11 +163,12 @@ fun QrScannerScreen(
             raw.startsWith("WIFI:") -> "Wi-Fi"
             else -> "Text"
         }
+        scanError = null
         if (raw != latestValue) {
             latestValue = raw
             latestFormat = fmtLabel
             scope.launch {
-                app.database.scanHistoryDao().insert(
+                if (typeLabel != "Wi-Fi") app.database.scanHistoryDao().insert(
                     ScanHistoryEntity(rawValue = raw, formatLabel = fmtLabel, typeLabel = typeLabel)
                 )
             }
@@ -185,11 +187,10 @@ fun QrScannerScreen(
                     if (!raw.isNullOrBlank()) {
                         recordScan(raw, first.format)
                     } else {
-                        latestValue = "No QR or barcode detected in the selected image."
-                        latestFormat = "Info"
+                        scanError = "No QR or barcode detected in the selected image."
                     }
-                }
-            }
+                }.addOnFailureListener { scanError = "The selected image could not be scanned." }
+            }.onFailure { scanError = "The selected image could not be opened." }
         }
     }
 
@@ -354,6 +355,9 @@ fun QrScannerScreen(
                 }
             }
 
+            scanError?.let { error ->
+                item { TonalSectionCard { Text(error, color = MaterialTheme.colorScheme.error) } }
+            }
             latestValue?.let { value ->
                 item {
                     OemHeroCard {
@@ -362,7 +366,7 @@ fun QrScannerScreen(
                         Text(value, style = MaterialTheme.typography.bodyLarge.copy(fontFamily = JetBrainsMono), fontWeight = FontWeight.Medium)
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(onClick = { copyToClipboard(context, "Scanned Code", value) }, shape = CircleShape) {
+                            Button(onClick = { copyToClipboard(context, "Scanned Code", value, sensitive = value.startsWith("WIFI:", true)) }, shape = CircleShape) {
                                 Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Copy")
@@ -446,10 +450,7 @@ fun QrGeneratorScreen(
     val finalPayload = remember(mode, textPayload, ssid, wifiPass, wifiSec, wifiHidden, phone) {
         when (mode) {
             1 -> {
-                val safeSsid = ssid.replace(";", "\\;").replace(":", "\\:")
-                val safePass = wifiPass.replace(";", "\\;").replace(":", "\\:")
-                if (ssid.isBlank()) ""
-                else "WIFI:T:$wifiSec;S:$safeSsid;P:$safePass;H:$wifiHidden;;"
+                buildWifiPayload(ssid, wifiPass, wifiSec, wifiHidden)
             }
             2 -> if (phone.isBlank()) "" else "tel:${phone.trim()}"
             else -> textPayload
@@ -460,15 +461,14 @@ fun QrGeneratorScreen(
         if (finalPayload.isBlank()) null
         else runCatching {
             val size = 512
-            val hints = mapOf(EncodeHintType.MARGIN to 2)
+            val hints = mapOf(EncodeHintType.MARGIN to 4, EncodeHintType.CHARACTER_SET to "UTF-8")
             val matrix = QRCodeWriter().encode(finalPayload, BarcodeFormat.QR_CODE, size, size, hints)
-            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-            for (x in 0 until size) {
-                for (y in 0 until size) {
-                    bmp.setPixel(x, y, if (matrix[x, y]) AndroidColor.BLACK else AndroidColor.WHITE)
-                }
+            val pixels = IntArray(size * size) { index ->
+                if (matrix[index % size, index / size]) AndroidColor.BLACK else AndroidColor.WHITE
             }
-            bmp
+            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            bitmap.setPixels(pixels, 0, size, 0, 0, size, size)
+            bitmap
         }.getOrNull()
     }
 
@@ -592,5 +592,22 @@ fun QrGeneratorScreen(
                 }
             }
         }
+    }
+}
+
+
+internal fun buildWifiPayload(ssid: String, password: String, security: String, hidden: Boolean): String {
+    if (ssid.isEmpty() || (security != "nopass" && password.isEmpty())) return ""
+    fun escape(text: String) = buildString {
+        text.forEach { character ->
+            if (character in "\\;:,") append('\\')
+            append(character)
+        }
+    }
+    return buildString {
+        append("WIFI:T:").append(security).append(";S:").append(escape(ssid)).append(';')
+        if (security != "nopass") append("P:").append(escape(password)).append(';')
+        if (hidden) append("H:true;")
+        append(';')
     }
 }

@@ -855,15 +855,13 @@ fun GpsSpeedScreen(
             val kmh = if (loc.hasSpeed()) loc.speed * 3.6f else 0f
             if (kmh > maxSpeedKmh) maxSpeedKmh = kmh
         }
-        runCatching {
-            val lastGps = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-            val lastNet = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-            latestLoc = lastGps ?: lastNet
-            if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener)
-            }
-            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 3000L, 0f, listener)
+        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+        latestLoc = providers.mapNotNull { provider ->
+            runCatching { lm.getLastKnownLocation(provider) }.getOrNull()
+        }.maxByOrNull { it.elapsedRealtimeNanos }
+        providers.forEach { provider ->
+            runCatching {
+                if (lm.isProviderEnabled(provider)) lm.requestLocationUpdates(provider, 1000L, 0f, listener)
             }
         }
         onDispose { runCatching { lm.removeUpdates(listener) } }
@@ -1103,9 +1101,10 @@ fun SunWorldClockScreen(
                 1 -> item {
                     var selectedCity by remember { mutableStateOf(ReferenceData.cities.first()) }
                     var query by remember { mutableStateOf("") }
-                    val sun = remember(selectedCity) {
+                    val cityDate = nowInstant.atZone(ZoneId.of(selectedCity.timeZoneId)).toLocalDate()
+                    val sun = remember(selectedCity, cityDate) {
                         IslamicCalculations.calculatePrayerTimes(
-                            LocalDate.now(),
+                            cityDate,
                             selectedCity.latitude,
                             selectedCity.longitude,
                             selectedCity.timeZoneId,
@@ -1118,10 +1117,10 @@ fun SunWorldClockScreen(
                             Text("SOLAR SCHEDULE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text("${selectedCity.name}, ${selectedCity.country}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(10.dp))
-                            KeyValueRow("Sunrise", sun.sunrise.format(fmt))
+                            KeyValueRow("Sunrise", sun.sunrise?.format(fmt) ?: "Unavailable")
                             KeyValueRow("Solar Noon", sun.solarNoon.format(fmt))
-                            KeyValueRow("Sunset", sun.sunsetOrMaghrib())
-                            KeyValueRow("Daylight Length", "${sun.dayLengthMinutes / 60}h ${sun.dayLengthMinutes % 60}m")
+                            KeyValueRow("Sunset", sun.maghrib?.format(fmt) ?: "Unavailable")
+                            KeyValueRow("Daylight Length", sun.dayLengthMinutes?.let { "${it / 60}h ${it % 60}m" } ?: "Unavailable")
                         }
                         TonalSectionCard {
                             OutlinedTextField(
@@ -1159,7 +1158,9 @@ fun SunWorldClockScreen(
                     var toZone by remember { mutableStateOf("Europe/London") }
                     var hourSlider by remember { mutableFloatStateOf(LocalTime.now().hour.toFloat()) }
 
-                    val fromZdt = ZonedDateTime.of(LocalDate.now(), LocalTime.of(hourSlider.toInt().coerceIn(0, 23), 0), runCatching { ZoneId.of(fromZone) }.getOrElse { ZoneId.systemDefault() })
+                    val sourceZone = runCatching { ZoneId.of(fromZone) }.getOrElse { ZoneId.systemDefault() }
+                    val fromZdt = ZonedDateTime.of(nowInstant.atZone(sourceZone).toLocalDate(),
+                        LocalTime.of(hourSlider.toInt().coerceIn(0, 23), 0), sourceZone)
                     val toZdt = fromZdt.withZoneSameInstant(runCatching { ZoneId.of(toZone) }.getOrElse { ZoneId.of("UTC") })
                     val fmt = DateTimeFormatter.ofPattern("EEE • h:mm a")
 
@@ -1210,9 +1211,6 @@ private fun ZonePill(label: String, selected: Boolean, onClick: () -> Unit) {
         )
     }
 }
-
-private fun com.example.domain.DailyPrayerSchedule.sunsetOrMaghrib(): String =
-    maghrib.format(DateTimeFormatter.ofPattern("h:mm a"))
 
 fun smoothAngle(current: Float, target: Float, alpha: Float): Float {
     var diff = ((target - current + 540f) % 360f) - 180f

@@ -93,7 +93,7 @@ fun CalculatorStandardScreen(
             is EvalResult.Success -> {
                 history.add(0, expression to res.formatted)
                 if (history.size > 30) history.removeAt(history.lastIndex)
-                expression = res.formatted
+                expression = if (res.value < 0) "(${res.value})" else res.value.toString()
                 errorMessage = null
             }
             is EvalResult.Error -> {

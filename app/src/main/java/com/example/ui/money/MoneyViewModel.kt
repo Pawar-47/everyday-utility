@@ -46,9 +46,13 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
         note: String,
         isRecurring: Boolean
     ) {
-        if (amount <= 0.0) return
+        if (!amount.isFinite() || amount <= 0.0 || type !in setOf("EXPENSE", "INCOME")) return
         viewModelScope.launch {
             db.withTransaction {
+                val wallet = dao.getWalletById(walletId) ?: return@withTransaction
+                if (dao.getCategoryById(categoryId)?.type != type) return@withTransaction
+                val delta = if (type == "INCOME") amount else -amount
+                if (!(wallet.balance + delta).isFinite()) return@withTransaction
                 dao.insertTransaction(
                     TransactionEntity(
                         walletId = walletId,
@@ -59,11 +63,7 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
                         isRecurring = isRecurring
                     )
                 )
-                val wallet = dao.getWalletById(walletId)
-                if (wallet != null) {
-                    val delta = if (type == "INCOME") amount else -amount
-                    dao.updateWallet(wallet.copy(balance = wallet.balance + delta))
-                }
+                dao.updateWallet(wallet.copy(balance = wallet.balance + delta))
             }
         }
     }
@@ -71,7 +71,7 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteTransaction(tx: TransactionEntity) {
         viewModelScope.launch {
             db.withTransaction {
-                dao.deleteTransaction(tx)
+                if (dao.deleteTransaction(tx) == 0) return@withTransaction
                 val wallet = dao.getWalletById(tx.walletId)
                 if (wallet != null) {
                     val reverseDelta = if (tx.type == "INCOME") -tx.amount else tx.amount
@@ -123,16 +123,15 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun contributeToGoal(goal: SavingsGoalEntity, amount: Double, walletId: Long?) {
-        if (amount <= 0) return
+        if (!amount.isFinite() || amount <= 0) return
         viewModelScope.launch {
             db.withTransaction {
-                dao.updateSavingsGoal(goal.copy(savedAmount = goal.savedAmount + amount))
-                if (walletId != null) {
-                    val wallet = dao.getWalletById(walletId)
-                    if (wallet != null) {
-                        dao.updateWallet(wallet.copy(balance = wallet.balance - amount))
-                    }
-                }
+                val current = dao.getSavingsGoalById(goal.id) ?: return@withTransaction
+                val wallet = if (walletId != null) dao.getWalletById(walletId) ?: return@withTransaction else null
+                val saved = current.savedAmount + amount
+                if (!saved.isFinite() || (wallet != null && !(wallet.balance - amount).isFinite())) return@withTransaction
+                dao.updateSavingsGoal(current.copy(savedAmount = saved))
+                if (wallet != null) dao.updateWallet(wallet.copy(balance = wallet.balance - amount))
             }
         }
     }
@@ -142,7 +141,7 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addBillReminder(title: String, amountText: String, dueMillis: Long, recurrence: String) {
-        if (title.isBlank()) return
+        if (title.isBlank() || dueMillis <= System.currentTimeMillis()) return
         viewModelScope.launch {
             val rem = ReminderEntity(
                 title = title.trim(),
@@ -159,21 +158,30 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun markBillPaid(bill: ReminderEntity, walletId: Long?, categoryId: Long?) {
-        val amt = bill.metadataText.replace(Regex("[^0-9.]"), "").toDoubleOrNull() ?: 0.0
+        val amt = bill.metadataText.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
         viewModelScope.launch {
-            if (amt > 0 && walletId != null && categoryId != null) {
-                addTransaction(walletId, categoryId, "EXPENSE", amt, "Paid: ${bill.title}", bill.recurrence != "NONE")
-            }
-            if (bill.recurrence == "NONE") {
-                val updated = bill.copy(isEnabled = false)
-                db.reminderDao().update(updated)
-                AlarmScheduler.cancelReminder(app, bill.id)
-            } else {
-                val next = AlarmScheduler.computeNextTriggerMillis(bill, bill.triggerAtMillis + 86_400_000L)
-                val updated = bill.copy(triggerAtMillis = next)
-                db.reminderDao().update(updated)
-                AlarmScheduler.scheduleReminder(app, updated)
-            }
+            val reminderDao = db.reminderDao()
+            val updated = db.withTransaction {
+                // Use the displayed occurrence as an idempotency check against a second tap.
+                val current = reminderDao.getById(bill.id) ?: return@withTransaction null
+                if (!current.isEnabled || current.triggerAtMillis != bill.triggerAtMillis) return@withTransaction null
+                val wallet = walletId?.let { dao.getWalletById(it) }
+                val category = categoryId?.let { dao.getCategoryById(it) }
+                if (amt != null && (wallet == null || category?.type != "EXPENSE")) return@withTransaction null
+                if (amt != null && wallet != null && category != null) {
+                    val balance = wallet.balance - amt
+                    if (!balance.isFinite()) return@withTransaction null
+                    dao.insertTransaction(TransactionEntity(walletId = wallet.id, categoryId = category.id,
+                        type = "EXPENSE", amount = amt, note = "Paid: ${current.title}"))
+                    dao.updateWallet(wallet.copy(balance = balance))
+                }
+                val next = AlarmScheduler.computeNextTriggerMillis(current,
+                    maxOf(current.triggerAtMillis, System.currentTimeMillis()))
+                val replacement = if (next == null) current.copy(isEnabled = false) else current.copy(triggerAtMillis = next)
+                reminderDao.update(replacement)
+                replacement
+            } ?: return@launch
+            AlarmScheduler.scheduleReminder(app, updated)
         }
     }
 

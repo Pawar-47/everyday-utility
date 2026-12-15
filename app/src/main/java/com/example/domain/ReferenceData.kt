@@ -162,7 +162,7 @@ object ReferenceData {
         ),
         DuaItem(
             "forgiveness",
-            "Seeking Forgiveness (Sayyidul Istighfar)",
+            "Seeking Forgiveness (Istighfar)",
             "Forgiveness",
             "أَسْتَغْفِرُ اللَّهَ الْعَظِيمَ الَّذِي لَا إِلَهَ إِلَّا هُوَ الْحَيُّ الْقَيُّومُ وَأَتُوبُ إِلَيْهِ",
             "Astaghfirullahal-'Azim al-ladhi la ilaha illa Huwal-Hayyul-Qayyum wa atubu ilayh",

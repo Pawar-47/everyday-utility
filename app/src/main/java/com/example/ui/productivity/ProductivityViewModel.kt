@@ -3,6 +3,7 @@ package com.example.ui.productivity
 import android.app.Application
 import android.media.RingtoneManager
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -76,6 +77,7 @@ class ProductivityViewModel(application: Application) : AndroidViewModel(applica
     private val _pomodoro = MutableStateFlow(PomodoroUiState())
     val pomodoro: StateFlow<PomodoroUiState> = _pomodoro
     private var pomoJob: Job? = null
+    private var pomoDeadline = 0L
 
     // --- Tasks ---
     fun saveTask(title: String, notes: String, priority: Int, dueEpochDay: Long?, existing: TaskEntity? = null) {
@@ -160,7 +162,7 @@ class ProductivityViewModel(application: Application) : AndroidViewModel(applica
         metadataText: String = "",
         existing: ReminderEntity? = null
     ) {
-        if (title.isBlank()) return
+        if (title.isBlank() || triggerAtMillis <= System.currentTimeMillis()) return
         viewModelScope.launch {
             val entity = existing?.copy(
                 title = title.trim(),
@@ -188,6 +190,7 @@ class ProductivityViewModel(application: Application) : AndroidViewModel(applica
     fun toggleReminderEnabled(reminder: ReminderEntity) {
         viewModelScope.launch {
             val updated = reminder.copy(isEnabled = !reminder.isEnabled)
+            if (updated.isEnabled && AlarmScheduler.computeNextTriggerMillis(updated) == null) return@launch
             db.reminderDao().update(updated)
             AlarmScheduler.scheduleReminder(app, updated)
         }
@@ -210,20 +213,11 @@ class ProductivityViewModel(application: Application) : AndroidViewModel(applica
 
     // --- Water Hydration ---
     fun addWaterIntake(mlDelta: Int) {
-        viewModelScope.launch {
-            val today = LocalDate.now().toEpochDay()
-            val (cur, goal) = waterStats.value
-            val next = (cur + mlDelta).coerceIn(0, 10000)
-            prefs.updateWaterIntake(next, goal, today)
-        }
+        viewModelScope.launch { prefs.addWaterIntake(mlDelta, LocalDate.now().toEpochDay()) }
     }
 
     fun setWaterGoal(goalMl: Int) {
-        viewModelScope.launch {
-            val today = LocalDate.now().toEpochDay()
-            val (cur, _) = waterStats.value
-            prefs.updateWaterIntake(cur, goalMl.coerceIn(500, 6000), today)
-        }
+        viewModelScope.launch { prefs.setWaterGoal(goalMl) }
     }
 
     // --- Important Dates ---
@@ -321,16 +315,18 @@ class ProductivityViewModel(application: Application) : AndroidViewModel(applica
     fun togglePomodoroRun() {
         val cur = _pomodoro.value
         if (cur.isRunning) {
-            pomoJob?.cancel()
-            _pomodoro.value = cur.copy(isRunning = false)
+            val remaining = ((pomoDeadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L) + 999L) / 1000L
+            if (remaining > 0) {
+                pomoJob?.cancel()
+                _pomodoro.value = cur.copy(isRunning = false, remainingSeconds = remaining.toInt())
+            }
         } else {
+            pomoDeadline = SystemClock.elapsedRealtime() + cur.remainingSeconds * 1000L
             _pomodoro.value = cur.copy(isRunning = true)
             pomoJob = viewModelScope.launch {
-                while (_pomodoro.value.isRunning && _pomodoro.value.remainingSeconds > 0) {
-                    delay(1000L)
+                while (_pomodoro.value.isRunning) {
                     val state = _pomodoro.value
-                    if (!state.isRunning) break
-                    val nextSec = (state.remainingSeconds - 1).coerceAtLeast(0)
+                    val nextSec = (((pomoDeadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L) + 999L) / 1000L).toInt()
                     if (nextSec == 0) {
                         playAlertFeedback()
                         val sessions = if (state.phase == PomodoroPhase.FOCUS) state.completedSessions + 1 else state.completedSessions
@@ -353,6 +349,7 @@ class ProductivityViewModel(application: Application) : AndroidViewModel(applica
                         )
                     } else {
                         _pomodoro.value = state.copy(remainingSeconds = nextSec)
+                        delay(200L)
                     }
                 }
             }

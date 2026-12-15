@@ -175,6 +175,9 @@ interface MoneyDao {
     @Query("SELECT * FROM expense_categories")
     suspend fun getCategoriesOnce(): List<ExpenseCategoryEntity>
 
+    @Query("SELECT * FROM expense_categories WHERE id = :id LIMIT 1")
+    suspend fun getCategoryById(id: Long): ExpenseCategoryEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCategory(cat: ExpenseCategoryEntity): Long
 
@@ -197,7 +200,7 @@ interface MoneyDao {
     suspend fun insertTransaction(tx: TransactionEntity): Long
 
     @Delete
-    suspend fun deleteTransaction(tx: TransactionEntity)
+    suspend fun deleteTransaction(tx: TransactionEntity): Int
 
     @Query("DELETE FROM transactions")
     suspend fun deleteAllTransactions()
@@ -207,6 +210,9 @@ interface MoneyDao {
 
     @Query("SELECT * FROM savings_goals")
     suspend fun getSavingsGoalsOnce(): List<SavingsGoalEntity>
+
+    @Query("SELECT * FROM savings_goals WHERE id = :id LIMIT 1")
+    suspend fun getSavingsGoalById(id: Long): SavingsGoalEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSavingsGoal(goal: SavingsGoalEntity): Long

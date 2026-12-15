@@ -98,6 +98,9 @@ import com.example.ui.components.SectionLabel
 import com.example.ui.components.TonalSectionCard
 import com.example.ui.components.copyToClipboard
 import com.example.ui.theme.JetBrainsMono
+import com.example.domain.nextImportantOccurrence
+import com.example.domain.importantOccurrenceInYear
+import com.example.system.AlarmScheduler
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -760,8 +763,11 @@ fun ReminderGroupedRow(
     onDelete: () -> Unit,
     extraAction: (@Composable () -> Unit)? = null
 ) {
-    val timeStr = remember(reminder.triggerAtMillis) {
-        Instant.ofEpochMilli(reminder.triggerAtMillis)
+    val visibleTrigger = if (reminder.isEnabled && reminder.category != "BILL") {
+        AlarmScheduler.computeNextTriggerMillis(reminder) ?: reminder.triggerAtMillis
+    } else reminder.triggerAtMillis
+    val timeStr = remember(visibleTrigger) {
+        Instant.ofEpochMilli(visibleTrigger)
             .atZone(ZoneId.systemDefault())
             .format(DateTimeFormatter.ofPattern("EEE, MMM d • h:mm a"))
     }
@@ -872,6 +878,9 @@ fun ReminderCreateDialog(
                 ) {
                     Text(formattedTime)
                 }
+                if (calMillis <= System.currentTimeMillis()) {
+                    Text("Choose a future date and time.", color = MaterialTheme.colorScheme.error)
+                }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(listOf("NONE" to "Once", "DAILY" to "Daily", "WEEKLY" to "Weekly", "MONTHLY" to "Monthly", "YEARLY" to "Yearly")) { (k, lbl) ->
                         FilterChip(selected = recurrence == k, onClick = { recurrence = k }, label = { Text(lbl) })
@@ -880,7 +889,8 @@ fun ReminderCreateDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(title, notes, calMillis, recurrence, metadata) }, enabled = title.isNotBlank()) {
+            Button(onClick = { onSave(title, notes, calMillis, recurrence, metadata) },
+                enabled = title.isNotBlank() && calMillis > System.currentTimeMillis()) {
                 Text("Save")
             }
         },
@@ -954,13 +964,9 @@ fun ImportantDatesScreen(
     }
 
     val today = LocalDate.now()
-    val sorted = remember(dates) {
-        dates.sortedBy { d ->
-            var next = LocalDate.of(today.year, d.month.coerceIn(1, 12), d.dayOfMonth.coerceIn(1, 28))
-            runCatching { next = LocalDate.of(today.year, d.month, d.dayOfMonth) }
-            if (next.isBefore(today)) next = next.plusYears(1)
-            ChronoUnit.DAYS.between(today, next)
-        }
+    val sorted = remember(dates, today) {
+        dates.mapNotNull { item -> nextImportantOccurrence(item, today)?.let { item to it } }
+            .sortedBy { it.second }
     }
 
     AppletScaffold(
@@ -992,11 +998,7 @@ fun ImportantDatesScreen(
             ) {
                 item {
                     OemGroupedCard {
-                        sorted.forEachIndexed { idx, item ->
-                            val nextDate = runCatching {
-                                val candidate = LocalDate.of(today.year, item.month, item.dayOfMonth)
-                                if (candidate.isBefore(today)) candidate.plusYears(1) else candidate
-                            }.getOrElse { today }
+                        sorted.forEachIndexed { idx, (item, nextDate) ->
                             val daysAway = ChronoUnit.DAYS.between(today, nextDate)
                             val turning = item.year?.let { nextDate.year - it }
 
@@ -1076,11 +1078,18 @@ fun CalendarAgendaScreen(
             }
         }
         reminders.filter { it.isEnabled }.forEach { r ->
-            val d = Instant.ofEpochMilli(r.triggerAtMillis).atZone(ZoneId.systemDefault()).toLocalDate()
-            if (d.year == currentMonth.year && d.monthValue == currentMonth.monthValue) set.add(d.dayOfMonth)
+            val zone = ZoneId.systemDefault()
+            for (day in 1..currentMonth.lengthOfMonth()) {
+                val date = currentMonth.atDay(day)
+                val start = date.atStartOfDay(zone).toInstant().toEpochMilli()
+                val end = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                val next = AlarmScheduler.computeNextTriggerMillis(r, start - 1, zone)
+                if (next != null && next < end) set.add(day)
+            }
         }
         dates.forEach { d ->
-            if (d.month == currentMonth.monthValue) set.add(d.dayOfMonth)
+            importantOccurrenceInYear(d, currentMonth.year)?.takeIf { it.monthValue == currentMonth.monthValue }
+                ?.let { set.add(it.dayOfMonth) }
         }
         set
     }
@@ -1092,12 +1101,14 @@ fun CalendarAgendaScreen(
             list.add("Task" to (it.title + if (it.isCompleted) " (Done)" else ""))
         }
         reminders.filter { it.isEnabled }.forEach { r ->
-            val zdt = Instant.ofEpochMilli(r.triggerAtMillis).atZone(ZoneId.systemDefault())
+            val dayStart = selectedDate.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val next = AlarmScheduler.computeNextTriggerMillis(r, dayStart - 1) ?: return@forEach
+            val zdt = Instant.ofEpochMilli(next).atZone(ZoneId.systemDefault())
             if (zdt.toLocalDate() == selectedDate) {
                 list.add("Reminder" to "${r.title} • ${zdt.format(DateTimeFormatter.ofPattern("h:mm a"))}")
             }
         }
-        dates.filter { it.month == selectedDate.monthValue && it.dayOfMonth == selectedDate.dayOfMonth }.forEach {
+        dates.filter { importantOccurrenceInYear(it, selectedDate.year) == selectedDate }.forEach {
             list.add(it.type.lowercase().replaceFirstChar { c -> c.uppercase() } to it.title)
         }
         list

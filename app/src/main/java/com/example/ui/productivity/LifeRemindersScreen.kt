@@ -60,20 +60,20 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
-enum class LifeReminderTab(val key: String, val label: String) {
-    MEDICATION("MEDICATION", "Meds"),
-    WATER("WATER", "Water"),
-    WARRANTY("WARRANTY", "Warranty"),
-    SUBSCRIPTION("SUBSCRIPTION", "Renewals"),
-    DOCUMENT("DOCUMENT", "Docs")
+enum class LifeReminderTab(val key: String, val label: String, val appletId: String) {
+    MEDICATION("MEDICATION", "Meds", "life_meds"),
+    WATER("WATER", "Water", "life_water"),
+    WARRANTY("WARRANTY", "Warranty", "life_warranty"),
+    SUBSCRIPTION("SUBSCRIPTION", "Renewals", "life_subscription"),
+    DOCUMENT("DOCUMENT", "Docs", "life_document")
 }
 
 @Composable
 fun LifeRemindersScreen(
     initialTabKey: String,
     vm: ProductivityViewModel,
-    isFavorite: Boolean,
-    onToggleFavorite: () -> Unit,
+    favoriteAppletIds: Set<String>,
+    onToggleFavorite: (String) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -125,8 +125,8 @@ fun LifeRemindersScreen(
     AppletScaffold(
         title = "Personal Care & Expiry",
         onBack = onBack,
-        isFavorite = isFavorite,
-        onToggleFavorite = onToggleFavorite,
+        isFavorite = activeTab.appletId in favoriteAppletIds,
+        onToggleFavorite = { onToggleFavorite(activeTab.appletId) },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { showAdd = true },
