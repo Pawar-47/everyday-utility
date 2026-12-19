@@ -901,7 +901,9 @@ fun FavoritesScreen(
 fun SettingsScreen(
     prefs: UserPreferencesState,
     viewModel: HomeViewModel,
-    backupStatus: String?
+    backupStatus: String?,
+    backupInProgress: Boolean,
+    backupError: Boolean
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -918,10 +920,11 @@ fun SettingsScreen(
                         val stream = checkNotNull(context.contentResolver.openOutputStream(uri)) { "Cannot open destination" }
                         stream.use { it.write(json.toByteArray(Charsets.UTF_8)) }
                     }
-                }.onSuccess {
-                    viewModel.setBackupStatus("Backup saved cleanly to your chosen folder.")
+                    json.toByteArray(Charsets.UTF_8).size
+                }.onSuccess { bytes ->
+                    viewModel.setBackupStatus("Backup saved (${bytes / 1024} KB). Store this file somewhere safe; you can restore it from here anytime.")
                 }.onFailure {
-                    viewModel.setBackupStatus("Export failed: ${it.message}")
+                    viewModel.setBackupStatus("Export failed: ${it.message ?: "Unknown error"}. Your data is still on this device. Try a different folder or filename.", isError = true)
                 }
             }
         }
@@ -951,7 +954,7 @@ fun SettingsScreen(
                 }.onSuccess { text ->
                     pendingRestoreJson = text
                 }.onFailure {
-                    viewModel.setBackupStatus("Unable to read backup: ${it.message ?: "Unknown error"}")
+                    viewModel.setBackupStatus("Unable to read backup: ${it.message ?: "Unknown error"}. Nothing on this device was changed. Pick the original JSON export file.", isError = true)
                 }
             }
         }
@@ -962,7 +965,7 @@ fun SettingsScreen(
             onDismissRequest = { pendingRestoreJson = null },
             title = { Text("Restore Local Backup?") },
             text = {
-                Text("Restoring replaces your current tasks, notes, shopping items, reminders, habits, and money records with the backup file.")
+                Text("Restoring replaces your current tasks, notes, shopping items, reminders, habits, and money records with the backup file. This cannot be undone. If you are unsure, cancel and export a backup of your current data first.")
             },
             confirmButton = {
                 Button(onClick = {
@@ -1137,15 +1140,17 @@ fun SettingsScreen(
                                 val dateStr = LocalDate.now().toString()
                                 exportLauncher.launch("everyday-backup-$dateStr.json")
                             },
+                            enabled = !backupInProgress,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Rounded.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Export")
+                            Text(if (backupInProgress) "Working…" else "Export")
                         }
                         OutlinedButton(
                             onClick = { restoreLauncher.launch(arrayOf("application/json", "text/plain")) },
+                            enabled = !backupInProgress,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f)
                         ) {
@@ -1160,7 +1165,8 @@ fun SettingsScreen(
                                 .fillMaxWidth()
                                 .padding(top = 12.dp),
                             shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer
+                            color = if (backupError) MaterialTheme.colorScheme.errorContainer
+                            else MaterialTheme.colorScheme.primaryContainer
                         ) {
                             Row(
                                 modifier = Modifier.padding(12.dp),
@@ -1170,6 +1176,8 @@ fun SettingsScreen(
                                 Text(
                                     text = backupStatus.orEmpty(),
                                     style = MaterialTheme.typography.bodySmall,
+                                    color = if (backupError) MaterialTheme.colorScheme.onErrorContainer
+                                    else MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.weight(1f)
                                 )
                                 TextButton(onClick = { viewModel.clearBackupStatus() }) {

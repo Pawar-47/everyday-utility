@@ -201,7 +201,7 @@ fun CompassScreen(
             EmptyStateView(
                 icon = Icons.Rounded.SensorsOff,
                 title = "Compass sensor unavailable",
-                subtitle = "This device does not include a hardware magnetometer sensor.",
+                subtitle = "This device does not include a hardware magnetometer. You can still use the Qibla tool with manual bearing if needed.",
                 modifier = mod
             )
         } else {
@@ -411,7 +411,7 @@ fun SpiritLevelScreen(
             EmptyStateView(
                 icon = Icons.Rounded.SensorsOff,
                 title = "Accelerometer unavailable",
-                subtitle = "This device lacks an accelerometer sensor for tilt measurement.",
+                subtitle = "Level & inclinometer require the built-in motion sensor. Most modern phones have it.",
                 modifier = mod
             )
         } else {
@@ -877,31 +877,13 @@ fun GpsSpeedScreen(
             if (!hasLocPerm) {
                 item {
                     TonalSectionCard {
-                        Box(
-                            modifier = Modifier
-                                .size(52.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        Text("Location Permission Required", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "GPS Coordinates, Speedometer, and Altitude read hardware GNSS signals strictly on-device without transmitting your location.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        EmptyStateView(
+                            icon = Icons.Rounded.LocationOn,
+                            title = "Location access needed",
+                            subtitle = "GPS coordinates, speed and altitude are read from the device's GNSS hardware and never leave your phone. Without permission this tool cannot read them.",
+                            actionLabel = "Grant Location Access",
+                            onAction = { launcher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }
                         )
-                        Spacer(Modifier.height(14.dp))
-                        Button(
-                            onClick = {
-                                launcher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                            },
-                            shape = CircleShape,
-                            modifier = Modifier.height(48.dp)
-                        ) { Text("Grant Location Access") }
                     }
                 }
             } else {

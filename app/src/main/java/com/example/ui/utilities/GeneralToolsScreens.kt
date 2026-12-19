@@ -1184,7 +1184,8 @@ fun SpeedTestScreen(
 
     fun runTest() {
         if (!isOnline()) {
-            errorMsg = "No active internet connection detected. Connect to Wi-Fi or mobile data and try again."
+            errorMsg = "No internet connection. Your phone is offline or has no usable data link \u2014 connect to Wi-Fi or turn on mobile data, then try again."
+            stageLabel = "Offline"
             return
         }
         isTesting = true

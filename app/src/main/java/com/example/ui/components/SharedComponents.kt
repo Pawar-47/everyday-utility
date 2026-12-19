@@ -40,6 +40,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,6 +74,7 @@ fun AppletScaffold(
     onToggleFavorite: (() -> Unit)? = null,
     infoTitle: String? = null,
     infoBody: String? = null,
+    snackbarHostState: SnackbarHostState? = null,
     actions: @Composable RowScope.() -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
     content: @Composable (Modifier) -> Unit
@@ -166,6 +169,11 @@ fun AppletScaffold(
         floatingActionButton = {
             Box(modifier = Modifier.navigationBarsPadding()) {
                 floatingActionButton()
+            }
+        },
+        snackbarHost = {
+            if (snackbarHostState != null) {
+                SnackbarHost(hostState = snackbarHostState)
             }
         }
     ) { innerPadding ->
@@ -391,6 +399,71 @@ fun EmptyStateView(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
+    }
+}
+
+/**
+ * Unified empty / permission / error state with a single primary action.
+ * Use this instead of ad-hoc "nothing here / nothing to do" screens so every
+ * state gives the user a clear next step.
+ */
+@Composable
+fun EmptyStateView(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    actionLabel: String?,
+    onAction: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 32.dp, vertical = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(68.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(32.dp)
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        if (actionLabel != null && onAction != null) {
+            Spacer(Modifier.height(14.dp))
+            androidx.compose.material3.Button(
+                onClick = onAction,
+                shape = RoundedCornerShape(16.dp)
+            ) { Text(actionLabel) }
+        }
+        if (secondaryLabel != null && onSecondary != null) {
+            Spacer(Modifier.height(2.dp))
+            androidx.compose.material3.TextButton(onClick = onSecondary) { Text(secondaryLabel) }
+        }
     }
 }
 

@@ -34,6 +34,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -44,6 +47,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +73,7 @@ import com.example.ui.components.SectionLabel
 import com.example.ui.components.TonalSectionCard
 import com.example.ui.productivity.ReminderCreateDialog
 import com.example.ui.theme.JetBrainsMono
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -95,8 +102,24 @@ fun MoneyScreen(
     val transactions by vm.transactions.collectAsStateWithLifecycle()
     val goals by vm.savingsGoals.collectAsStateWithLifecycle()
     val bills by vm.billReminders.collectAsStateWithLifecycle()
+    val message by vm.message.collectAsStateWithLifecycle()
+    val snackbarHost = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
-    var tab by remember { mutableIntStateOf(0) } // 0=Overview, 1=Wallets, 2=Budgets & Charts, 3=Bills, 4=Goals
+    LaunchedEffect(message) {
+        val msg = message ?: return@LaunchedEffect
+        val hasUndo = msg.startsWith("Deleted ")
+        val result = snackbarHost.showSnackbar(
+            message = msg,
+            actionLabel = if (hasUndo) "Undo" else null,
+            withDismissAction = true,
+            duration = if (hasUndo) SnackbarDuration.Long else SnackbarDuration.Short
+        )
+        if (result == SnackbarResult.ActionPerformed && hasUndo) vm.undoLastDelete()
+        vm.clearMessage()
+    }
+
+    var tab by rememberSaveable { mutableIntStateOf(0) } // 0=Overview, 1=Wallets, 2=Budgets & Charts, 3=Bills, 4=Goals
     var showAddTx by remember { mutableStateOf(false) }
     var showAddWallet by remember { mutableStateOf(false) }
     var showAddCategory by remember { mutableStateOf(false) }
@@ -291,6 +314,7 @@ fun MoneyScreen(
         onBack = onBack,
         isFavorite = isFavorite,
         onToggleFavorite = onToggleFavorite,
+        snackbarHostState = snackbarHost,
         floatingActionButton = {
             FloatingActionButton(
                 onClick = {
@@ -299,7 +323,17 @@ fun MoneyScreen(
                         2 -> showAddCategory = true
                         3 -> showAddBill = true
                         4 -> showAddGoal = true
-                        else -> showAddTx = true
+                        else -> {
+                            if (wallets.isEmpty()) {
+                                vm.notify("Add a wallet first so transactions have somewhere to belong.")
+                                showAddWallet = true
+                            } else if (categories.none { it.type == "EXPENSE" } || categories.none { it.type == "INCOME" }) {
+                                vm.notify("Add an income and an expense category first.")
+                                showAddCategory = true
+                            } else {
+                                showAddTx = true
+                            }
+                        }
                     }
                 },
                 shape = CircleShape
@@ -359,8 +393,10 @@ fun MoneyScreen(
                             TonalSectionCard {
                                 EmptyStateView(
                                     icon = Icons.Rounded.AccountBalanceWallet,
-                                    title = "No transactions logged yet",
-                                    subtitle = "Tap + to record an expense or income across your local wallets."
+                                    title = "No transactions yet",
+                                    subtitle = if (wallets.isEmpty()) "Add a wallet first, then log your first expense or income here." else "Log your first expense or income to start tracking budgets and spending.",
+                                    actionLabel = if (wallets.isEmpty()) "Add Wallet" else "Log Transaction",
+                                    onAction = { if (wallets.isEmpty()) showAddWallet = true else showAddTx = true }
                                 )
                             }
                         }
@@ -397,7 +433,12 @@ fun MoneyScreen(
                                             fontWeight = FontWeight.Bold,
                                             color = if (tx.type == "INCOME") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary
                                         )
-                                        IconButton(onClick = { vm.deleteTransaction(tx) }) {
+                                        IconButton(onClick = {
+                                            scope.launch {
+                                                snackbarHost.currentSnackbarData?.dismiss()
+                                                vm.deleteTransaction(tx)
+                                            }
+                                        }) {
                                             Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete transaction", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
@@ -410,7 +451,19 @@ fun MoneyScreen(
 
                 1 -> {
                     item { SectionLabel("Accounts & Wallets") }
-                    item {
+                    if (wallets.isEmpty()) {
+                        item {
+                            TonalSectionCard {
+                                EmptyStateView(
+                                    icon = Icons.Rounded.AccountBalanceWallet,
+                                    title = "No wallets yet",
+                                    subtitle = "Add a cash, bank, card, or savings account so you can log transactions and track balances.",
+                                    actionLabel = "Add Wallet",
+                                    onAction = { showAddWallet = true }
+                                )
+                            }
+                        }
+                    } else item {
                         OemGroupedCard {
                             wallets.forEachIndexed { idx, w ->
                                 Row(
@@ -434,6 +487,7 @@ fun MoneyScreen(
                             }
                         }
                     }
+                    }
                 }
 
                 2 -> {
@@ -449,7 +503,13 @@ fun MoneyScreen(
                             Text("Monthly Spending Breakdown", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.height(16.dp))
                             if (monthExpense <= 0.0) {
-                                Text("Log expenses this month to view category distribution.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                EmptyStateView(
+                                    icon = Icons.Rounded.AccountBalanceWallet,
+                                    title = "No spending this month",
+                                    subtitle = "Log an expense to see category distribution and budget progress here.",
+                                    actionLabel = if (wallets.isEmpty()) "Add Wallet" else "Log Transaction",
+                                    onAction = { if (wallets.isEmpty()) showAddWallet = true else showAddTx = true }
+                                )
                             } else {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                                     Box(
@@ -502,7 +562,19 @@ fun MoneyScreen(
                     }
 
                     item { SectionLabel("Category Budgets (Tap + to add custom)") }
-                    item {
+                    if (spentByCat.isEmpty()) {
+                        item {
+                            TonalSectionCard {
+                                EmptyStateView(
+                                    icon = Icons.Rounded.AccountBalanceWallet,
+                                    title = "No expense categories",
+                                    subtitle = "Add an expense category to start tracking budgets and category spending.",
+                                    actionLabel = "Add Category",
+                                    onAction = { showAddCategory = true }
+                                )
+                            }
+                        }
+                    } else item {
                         OemGroupedCard {
                             spentByCat.forEachIndexed { idx, (cat, spent) ->
                                 BudgetRowContent(cat, spent, currencySymbol) { newLimit ->
@@ -511,6 +583,7 @@ fun MoneyScreen(
                                 if (idx < spentByCat.lastIndex) OemGroupDivider()
                             }
                         }
+                    }
                     }
                 }
 
@@ -521,7 +594,9 @@ fun MoneyScreen(
                                 EmptyStateView(
                                     icon = Icons.Rounded.CheckCircle,
                                     title = "No bill reminders",
-                                    subtitle = "Tap + to add recurring rent, internet, or utility bill reminders."
+                                    subtitle = "Track recurring rent, internet, or utility bills and mark them paid to log expenses automatically.",
+                                    actionLabel = "Add Bill",
+                                    onAction = { showAddBill = true }
                                 )
                             }
                         }
@@ -573,7 +648,9 @@ fun MoneyScreen(
                                 EmptyStateView(
                                     icon = Icons.Rounded.Savings,
                                     title = "No savings goals",
-                                    subtitle = "Tap + to create a personal target for an emergency fund or purchase."
+                                    subtitle = "Create a goal for an emergency fund or big purchase and track progress toward it.",
+                                    actionLabel = "Add Goal",
+                                    onAction = { showAddGoal = true }
                                 )
                             }
                         }

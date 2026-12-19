@@ -11,8 +11,12 @@ import com.example.data.local.SavingsGoalEntity
 import com.example.data.local.TransactionEntity
 import com.example.data.local.WalletEntity
 import com.example.system.AlarmScheduler
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -38,6 +42,19 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
         .map { list -> list.filter { it.category == "BILL" } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
+
+    fun clearMessage() { _message.value = null }
+
+    fun notify(msg: String) { _message.value = msg }
+
+    /** Last deleted transaction + the wallet balance before deletion, for one-tap undo. */
+    data class UndoEntry(val tx: TransactionEntity, val walletBefore: WalletEntity)
+
+    private var lastUndo: UndoEntry? = null
+    private var undoJob: Job? = null
+
     fun addTransaction(
         walletId: Long,
         categoryId: Long,
@@ -48,11 +65,11 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         if (!amount.isFinite() || amount <= 0.0 || type !in setOf("EXPENSE", "INCOME")) return
         viewModelScope.launch {
-            db.withTransaction {
-                val wallet = dao.getWalletById(walletId) ?: return@withTransaction
-                if (dao.getCategoryById(categoryId)?.type != type) return@withTransaction
+            val error = db.withTransaction {
+                val wallet = dao.getWalletById(walletId) ?: return@withTransaction "Wallet no longer exists."
+                if (dao.getCategoryById(categoryId)?.type != type) return@withTransaction "Category does not match this transaction type."
                 val delta = if (type == "INCOME") amount else -amount
-                if (!(wallet.balance + delta).isFinite()) return@withTransaction
+                if (!(wallet.balance + delta).isFinite()) return@withTransaction "Resulting balance is not a valid number."
                 dao.insertTransaction(
                     TransactionEntity(
                         walletId = walletId,
@@ -64,25 +81,56 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 )
                 dao.updateWallet(wallet.copy(balance = wallet.balance + delta))
+                null
+            }
+            if (error != null) {
+                _message.value = "Could not save transaction: $error"
             }
         }
     }
 
     fun deleteTransaction(tx: TransactionEntity) {
         viewModelScope.launch {
-            db.withTransaction {
-                if (dao.deleteTransaction(tx) == 0) return@withTransaction
+            val entry = db.withTransaction {
+                if (dao.deleteTransaction(tx) == 0) return@withTransaction null
                 val wallet = dao.getWalletById(tx.walletId)
                 if (wallet != null) {
                     val reverseDelta = if (tx.type == "INCOME") -tx.amount else tx.amount
                     dao.updateWallet(wallet.copy(balance = wallet.balance + reverseDelta))
                 }
+                wallet?.let { UndoEntry(tx, it) }
             }
+            entry?.let {
+                lastUndo = it
+                undoJob?.cancel()
+                undoJob = viewModelScope.launch {
+                    kotlinx.coroutines.delay(6000)
+                    lastUndo = null
+                }
+                _message.value = "Deleted ${if (tx.type == "INCOME") "income" else "expense"} of ${tx.amount}\u2014tap Undo to restore."
+            } ?: run { _message.value = "Transaction already deleted." }
+        }
+    }
+
+    fun undoLastDelete() {
+        val entry = lastUndo ?: return
+        lastUndo = null
+        undoJob?.cancel()
+        viewModelScope.launch {
+            db.withTransaction {
+                dao.insertTransaction(entry.tx.copy(id = entry.tx.id))
+                dao.updateWallet(entry.walletBefore)
+            }
+            _message.value = "Restored transaction."
         }
     }
 
     fun addWallet(name: String, type: String, initialBalance: Double, currencySymbol: String) {
         if (name.isBlank()) return
+        if (!initialBalance.isFinite()) {
+            _message.value = "Could not create wallet: enter a valid opening balance."
+            return
+        }
         viewModelScope.launch {
             dao.insertWallet(
                 WalletEntity(
@@ -92,6 +140,7 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
                     currencySymbol = currencySymbol
                 )
             )
+            _message.value = "Wallet \"${name.trim()}\" created with opening balance $currencySymbol${"%.2f".format(initialBalance)}."
         }
     }
 
@@ -106,32 +155,46 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
                     monthlyBudget = monthlyBudget.coerceAtLeast(0.0)
                 )
             )
+            _message.value = "Category \"${name.trim()}\" added."
         }
     }
 
     fun updateCategoryBudget(category: ExpenseCategoryEntity, budget: Double) {
+        val clean = budget.coerceAtLeast(0.0)
         viewModelScope.launch {
-            dao.updateCategory(category.copy(monthlyBudget = budget.coerceAtLeast(0.0)))
+            dao.updateCategory(category.copy(monthlyBudget = clean))
+            _message.value = if (clean <= 0.0) "Monthly budget removed for ${category.name}."
+            else "Monthly budget for ${category.name} set to ${\"%.0f\".format(clean)}."
         }
     }
 
     fun addSavingsGoal(name: String, target: Double) {
-        if (name.isBlank() || target <= 0) return
+        if (name.isBlank() || !target.isFinite() || target <= 0) return
         viewModelScope.launch {
             dao.insertSavingsGoal(SavingsGoalEntity(name = name.trim(), targetAmount = target))
+            _message.value = "Savings goal \"${name.trim()}\" created."
         }
     }
 
     fun contributeToGoal(goal: SavingsGoalEntity, amount: Double, walletId: Long?) {
         if (!amount.isFinite() || amount <= 0) return
         viewModelScope.launch {
-            db.withTransaction {
-                val current = dao.getSavingsGoalById(goal.id) ?: return@withTransaction
-                val wallet = if (walletId != null) dao.getWalletById(walletId) ?: return@withTransaction else null
+            val result = db.withTransaction {
+                val current = dao.getSavingsGoalById(goal.id) ?: return@withTransaction "Goal no longer exists."
+                val wallet = if (walletId != null) dao.getWalletById(walletId) else null
+                if (walletId != null && wallet == null) return@withTransaction "Selected wallet no longer exists."
                 val saved = current.savedAmount + amount
-                if (!saved.isFinite() || (wallet != null && !(wallet.balance - amount).isFinite())) return@withTransaction
+                if (!saved.isFinite() || (wallet != null && !(wallet.balance - amount).isFinite())) {
+                    return@withTransaction "Deposit would create an invalid balance."
+                }
                 dao.updateSavingsGoal(current.copy(savedAmount = saved))
                 if (wallet != null) dao.updateWallet(wallet.copy(balance = wallet.balance - amount))
+                null
+            }
+            if (result != null) {
+                _message.value = "Could not add to goal: $result"
+            } else {
+                _message.value = "Added ${"%.2f".format(amount)} to ${goal.name}."
             }
         }
     }
@@ -141,7 +204,19 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addBillReminder(title: String, amountText: String, dueMillis: Long, recurrence: String) {
-        if (title.isBlank() || dueMillis <= System.currentTimeMillis()) return
+        if (title.isBlank()) {
+            _message.value = "Could not add bill: enter a bill name."
+            return
+        }
+        if (dueMillis <= System.currentTimeMillis()) {
+            _message.value = "Could not add bill: choose a due date and time in the future."
+            return
+        }
+        val cleanAmount = amountText.trim().toDoubleOrNull()
+        if (cleanAmount != null && (!cleanAmount.isFinite() || cleanAmount < 0)) {
+            _message.value = "Could not add bill: amount must be a positive number."
+            return
+        }
         viewModelScope.launch {
             val rem = ReminderEntity(
                 title = title.trim(),
@@ -154,6 +229,7 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
             )
             val id = db.reminderDao().insert(rem)
             AlarmScheduler.scheduleReminder(app, rem.copy(id = id))
+            _message.value = "Bill reminder \"${title.trim()}\" scheduled."
         }
     }
 
@@ -161,16 +237,20 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
         val amt = bill.metadataText.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
         viewModelScope.launch {
             val reminderDao = db.reminderDao()
-            val updated = db.withTransaction {
+            val result = db.withTransaction {
                 // Use the displayed occurrence as an idempotency check against a second tap.
-                val current = reminderDao.getById(bill.id) ?: return@withTransaction null
-                if (!current.isEnabled || current.triggerAtMillis != bill.triggerAtMillis) return@withTransaction null
+                val current = reminderDao.getById(bill.id) ?: return@withTransaction ("Bill no longer exists." to null)
+                if (!current.isEnabled || current.triggerAtMillis != bill.triggerAtMillis) {
+                    return@withTransaction ("This bill was already marked paid." to null)
+                }
                 val wallet = walletId?.let { dao.getWalletById(it) }
                 val category = categoryId?.let { dao.getCategoryById(it) }
-                if (amt != null && (wallet == null || category?.type != "EXPENSE")) return@withTransaction null
+                if (amt != null && (wallet == null || category?.type != "EXPENSE")) {
+                    return@withTransaction ("Add a wallet and an expense category before marking this bill paid." to null)
+                }
                 if (amt != null && wallet != null && category != null) {
                     val balance = wallet.balance - amt
-                    if (!balance.isFinite()) return@withTransaction null
+                    if (!balance.isFinite()) return@withTransaction ("Payment would create an invalid balance." to null)
                     dao.insertTransaction(TransactionEntity(walletId = wallet.id, categoryId = category.id,
                         type = "EXPENSE", amount = amt, note = "Paid: ${current.title}"))
                     dao.updateWallet(wallet.copy(balance = balance))
@@ -179,9 +259,16 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
                     maxOf(current.triggerAtMillis, System.currentTimeMillis()))
                 val replacement = if (next == null) current.copy(isEnabled = false) else current.copy(triggerAtMillis = next)
                 reminderDao.update(replacement)
-                replacement
-            } ?: return@launch
-            AlarmScheduler.scheduleReminder(app, updated)
+                (null to replacement)
+            }
+            val (error, updated) = result
+            if (error != null) {
+                _message.value = error
+            } else if (updated != null) {
+                AlarmScheduler.scheduleReminder(app, updated)
+                val suffix = if (amt != null) " and logged ${String.format(java.util.Locale.US, "%.2f", amt)} to your expenses" else ""
+                _message.value = "Marked \"${bill.title}\" paid$suffix."
+            }
         }
     }
 

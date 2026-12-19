@@ -142,6 +142,8 @@ private fun EverydayRoot(homeVm: HomeViewModel) {
     val prefs by homeVm.preferences.collectAsStateWithLifecycle()
     val overview by homeVm.dailyOverview.collectAsStateWithLifecycle()
     val backupStatus by homeVm.backupStatus.collectAsStateWithLifecycle()
+    val backupInProgress by homeVm.backupInProgress.collectAsStateWithLifecycle()
+    val backupError by homeVm.backupError.collectAsStateWithLifecycle()
 
     val productivityVm: ProductivityViewModel = viewModel()
     val moneyVm: MoneyViewModel = viewModel()
@@ -324,7 +326,9 @@ private fun EverydayRoot(homeVm: HomeViewModel) {
                             SettingsScreen(
                                 prefs = prefs,
                                 viewModel = homeVm,
-                                backupStatus = backupStatus
+                                backupStatus = backupStatus,
+                                backupInProgress = backupInProgress,
+                                backupError = backupError
                             )
                         }
 

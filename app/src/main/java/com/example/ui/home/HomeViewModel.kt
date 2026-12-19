@@ -72,6 +72,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val _backupStatus = MutableStateFlow<String?>(null)
     val backupStatus: StateFlow<String?> = _backupStatus
 
+    private val _backupInProgress = MutableStateFlow(false)
+    val backupInProgress: StateFlow<Boolean> = _backupInProgress
+
+    private val _backupError = MutableStateFlow(false)
+    val backupError: StateFlow<Boolean> = _backupError
+
     fun toggleFavorite(appletId: String) {
         viewModelScope.launch { prefs.toggleFavorite(appletId) }
     }
@@ -95,6 +101,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun generateBackupJson(): String = BackupManager.exportJson(db)
 
     fun restoreFromJson(json: String) {
+        if (_backupInProgress.value) return
+        _backupInProgress.value = true
+        _backupError.value = false
+        _backupStatus.value = "Restoring backup… your current data is untouched until validation completes."
         viewModelScope.launch {
             val oldIds = db.reminderDao().getAllOnce().map { it.id }
             val res = BackupManager.restoreJson(db, json)
@@ -103,17 +113,22 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 AlarmScheduler.restoreReminderAlarms(app, db)
                 _backupStatus.value =
                     "Restored ${summary.tasks} tasks, ${summary.notes} notes, ${summary.reminders} reminders, ${summary.transactions} transactions."
+                _backupError.value = false
             }.onFailure { err ->
-                _backupStatus.value = "Restore failed: ${err.message ?: "Invalid file"}"
+                _backupError.value = true
+                _backupStatus.value = "Restore failed: ${err.message ?: "Invalid file"}. Your existing data was not changed."
             }
+            _backupInProgress.value = false
         }
     }
 
     fun clearBackupStatus() {
         _backupStatus.value = null
+        _backupError.value = false
     }
 
-    fun setBackupStatus(msg: String) {
+    fun setBackupStatus(msg: String, isError: Boolean = false) {
         _backupStatus.value = msg
+        _backupError.value = isError
     }
 }

@@ -84,6 +84,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.EverydayApp
 import com.example.data.local.ScanHistoryEntity
 import com.example.ui.components.AppletScaffold
+import com.example.ui.components.EmptyStateView
 import com.example.ui.components.OemGroupDivider
 import com.example.ui.components.OemGroupedCard
 import com.example.ui.components.OemHeroCard
@@ -204,35 +205,15 @@ fun QrScannerScreen(
             if (!hasCameraPerm) {
                 item {
                     TonalSectionCard {
-                        Box(
-                            modifier = Modifier
-                                .size(52.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        Text("Camera Permission Needed", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Camera access is used only on-device to scan QR codes and product barcodes. You can also scan an image from your gallery without Camera permission.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        EmptyStateView(
+                            icon = Icons.Rounded.QrCodeScanner,
+                            title = "Camera access not granted",
+                            subtitle = "Camera stays on-device and is only used to read QR codes and barcodes. Without it you can still scan from a saved photo.",
+                            actionLabel = "Enable Camera",
+                            onAction = { permLauncher.launch(Manifest.permission.CAMERA) },
+                            secondaryLabel = "Scan a photo instead",
+                            onSecondary = { galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                         )
-                        Spacer(Modifier.height(14.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(onClick = { permLauncher.launch(Manifest.permission.CAMERA) }, shape = CircleShape) {
-                                Text("Enable Camera")
-                            }
-                            OutlinedButton(
-                                onClick = { galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                                shape = CircleShape
-                            ) {
-                                Text("Scan Photo")
-                            }
-                        }
                     }
                 }
             } else {
