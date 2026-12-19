@@ -57,17 +57,22 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,6 +114,29 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Calendar
 import java.util.Locale
+import kotlinx.coroutines.launch
+
+// ---------- 0. SHARED DELETE-UNDO SNACKBAR ----------
+/**
+ * Observes [ProductivityViewModel.message] and shows a snackbar with an Undo
+ * action whenever an item is deleted or cleared in bulk.
+ */
+@Composable
+fun DeleteUndoSnackbar(vm: ProductivityViewModel, host: SnackbarHostState) {
+    val message by vm.message.collectAsStateWithLifecycle()
+    LaunchedEffect(message) {
+        val msg = message ?: return@LaunchedEffect
+        val isDelete = msg.startsWith("Deleted ")
+        val result = host.showSnackbar(
+            message = msg,
+            actionLabel = if (isDelete) "Undo" else null,
+            withDismissAction = true,
+            duration = SnackbarDuration.Short
+        )
+        if (result == SnackbarResult.ActionPerformed && isDelete) vm.undoLastDelete()
+        vm.clearMessage()
+    }
+}
 
 // ---------- 1. TO-DO LISTS ----------
 @Composable
@@ -122,6 +150,8 @@ fun TodoScreen(
     var filter by remember { mutableStateOf("ALL") } // ALL, ACTIVE, DONE
     var showAddDialog by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<TaskEntity?>(null) }
+    val snackbarHost = remember { SnackbarHostState() }
+    DeleteUndoSnackbar(vm, snackbarHost)
 
     val filtered = remember(tasks, filter) {
         when (filter) {
@@ -151,6 +181,7 @@ fun TodoScreen(
         onBack = onBack,
         isFavorite = isFavorite,
         onToggleFavorite = onToggleFavorite,
+        snackbarHostState = snackbarHost,
         actions = {
             if (tasks.any { it.isCompleted }) {
                 TextButton(onClick = { vm.clearCompletedTasks() }) {
@@ -180,8 +211,18 @@ fun TodoScreen(
                 TonalSectionCard {
                     EmptyStateView(
                         icon = Icons.Rounded.Checklist,
-                        title = "No tasks here",
-                        subtitle = "Tap + to add a task with optional priority and due date."
+                        title = when (filter) {
+                            "ACTIVE" -> "All caught up — nothing active"
+                            "DONE" -> "No completed tasks yet"
+                            else -> "No tasks yet"
+                        },
+                        subtitle = when (filter) {
+                            "ACTIVE" -> "Every task is ticked off. Switch to All to review them, or add something new."
+                            "DONE" -> "Tick a task's checkbox and it will appear here."
+                            else -> "Tap Add Task to capture what needs doing, with priority and a due date."
+                        },
+                        actionLabel = "Add Task",
+                        onAction = { showAddDialog = true }
                     )
                 }
             } else {
@@ -324,6 +365,8 @@ fun NotesScreen(
     var query by remember { mutableStateOf("") }
     var editingNote by remember { mutableStateOf<NoteEntity?>(null) }
     var showNew by remember { mutableStateOf(false) }
+    val snackbarHost = remember { SnackbarHostState() }
+    DeleteUndoSnackbar(vm, snackbarHost)
 
     val filtered = remember(notes, query) {
         if (query.isBlank()) notes
@@ -349,6 +392,7 @@ fun NotesScreen(
         onBack = onBack,
         isFavorite = isFavorite,
         onToggleFavorite = onToggleFavorite,
+        snackbarHostState = snackbarHost,
         floatingActionButton = {
             FloatingActionButton(onClick = { showNew = true }, shape = CircleShape) {
                 Icon(Icons.Rounded.Add, contentDescription = "Add note")
@@ -372,11 +416,23 @@ fun NotesScreen(
             )
             Spacer(Modifier.height(14.dp))
             if (filtered.isEmpty()) {
-                TonalSectionCard {
+                if (query.isNotBlank()) {
+                    TonalSectionCard {
+                        EmptyStateView(
+                            icon = Icons.Rounded.StickyNote2,
+                            title = "No notes match \"$query\"",
+                            subtitle = "Try a different word, or clear the filter to see all ${notes.size} saved notes.",
+                            actionLabel = "Clear filter",
+                            onAction = { query = "" }
+                        )
+                    }
+                } else TonalSectionCard {
                     EmptyStateView(
                         icon = Icons.Rounded.StickyNote2,
-                        title = "No notes saved",
-                        subtitle = "Tap + to jot down a quick note, checklist idea, or snippet."
+                        title = "No notes yet",
+                        subtitle = "Tap Add Note to jot down a quick note, checklist idea, or snippet.",
+                        actionLabel = "Add Note",
+                        onAction = { showNew = true }
                     )
                 }
             } else {
@@ -513,6 +569,8 @@ fun ShoppingScreen(
     var priceText by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("Produce") }
     val categories = listOf("Produce", "Dairy", "Pantry", "Bakery", "Household", "General")
+    val snackbarHost = remember { SnackbarHostState() }
+    DeleteUndoSnackbar(vm, snackbarHost)
 
     val totalEst = remember(items) { items.sumOf { it.estimatedPrice } }
     val remainingEst = remember(items) { items.filter { !it.isChecked }.sumOf { it.estimatedPrice } }
@@ -522,6 +580,7 @@ fun ShoppingScreen(
         onBack = onBack,
         isFavorite = isFavorite,
         onToggleFavorite = onToggleFavorite,
+        snackbarHostState = snackbarHost,
         actions = {
             if (items.any { it.isChecked }) {
                 TextButton(onClick = { vm.clearCheckedShopping() }) { Text("Clear Checked") }
@@ -613,7 +672,7 @@ fun ShoppingScreen(
                         EmptyStateView(
                             icon = Icons.Rounded.ShoppingCart,
                             title = "Shopping list is empty",
-                            subtitle = "Add groceries above with quantities and optional price estimates."
+                            subtitle = "Add items above with quantities and optional prices. Checked items are cleared from the list and the basket estimate is split by aisle."
                         )
                     }
                 }
@@ -671,7 +730,9 @@ fun RemindersScreen(
     val allReminders by vm.reminders.collectAsStateWithLifecycle()
     val general = remember(allReminders) { allReminders.filter { it.category == "GENERAL" } }
     var showAdd by remember { mutableStateOf(false) }
-
+    val snackbarHost = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    DeleteUndoSnackbar(vm, snackbarHost)
     var hasNotifPerm by remember {
         mutableStateOf(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -679,8 +740,13 @@ fun RemindersScreen(
             } else true
         )
     }
-    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        hasNotifPerm = it
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasNotifPerm = granted
+        if (!granted) {
+            scope.launch {
+                snackbarHost.showSnackbar("Reminder saved, but notifications are blocked so it will not ring. Enable them in Settings to get alerts.")
+            }
+        }
     }
 
     if (showAdd) {
@@ -694,6 +760,12 @@ fun RemindersScreen(
                 }
                 vm.saveReminder(title, notes, "GENERAL", triggerMillis, rec, 2, meta)
                 showAdd = false
+                scope.launch {
+                    val whenText = Instant.ofEpochMilli(triggerMillis).atZone(ZoneId.systemDefault())
+                        .format(DateTimeFormatter.ofPattern("MMM d, h:mm a"))
+                    val repeatText = if (rec == "NONE") "once" else rec.lowercase()
+                    snackbarHost.showSnackbar("Reminder saved for $whenText ($repeatText).")
+                }
             }
         )
     }
@@ -703,6 +775,7 @@ fun RemindersScreen(
         onBack = onBack,
         isFavorite = isFavorite,
         onToggleFavorite = onToggleFavorite,
+        snackbarHostState = snackbarHost,
         floatingActionButton = {
             FloatingActionButton(onClick = { showAdd = true }, shape = CircleShape) {
                 Icon(Icons.Rounded.Add, contentDescription = "Add reminder")
@@ -729,8 +802,10 @@ fun RemindersScreen(
                 TonalSectionCard {
                     EmptyStateView(
                         icon = Icons.Rounded.NotificationsActive,
-                        title = "No scheduled reminders",
-                        subtitle = "Create one-time or recurring daily, weekly, monthly, or yearly alerts."
+                        title = "No reminders yet",
+                        subtitle = "Create a one-time or recurring (daily, weekly, monthly, yearly) alert for anything you need to remember.",
+                        actionLabel = "Add Reminder",
+                        onAction = { showAdd = true }
                     )
                 }
             } else {
@@ -743,7 +818,15 @@ fun RemindersScreen(
                             general.forEachIndexed { idx, rem ->
                                 ReminderGroupedRow(
                                     reminder = rem,
-                                    onToggle = { vm.toggleReminderEnabled(rem) },
+                                    onToggle = {
+                                        if (!rem.isEnabled && AlarmScheduler.computeNextTriggerMillis(rem) == null) {
+                                            scope.launch {
+                                                snackbarHost.showSnackbar("Can't turn this on: its time has already passed. Create a new reminder with a future time.")
+                                            }
+                                        } else {
+                                            vm.toggleReminderEnabled(rem)
+                                        }
+                                    },
                                     onDelete = { vm.deleteReminder(rem) }
                                 )
                                 if (idx < general.lastIndex) OemGroupDivider()
@@ -909,6 +992,8 @@ fun ImportantDatesScreen(
     val context = LocalContext.current
     val dates by vm.importantDates.collectAsStateWithLifecycle()
     var showAdd by remember { mutableStateOf(false) }
+    val snackbarHost = remember { SnackbarHostState() }
+    DeleteUndoSnackbar(vm, snackbarHost)
 
     if (showAdd) {
         var title by remember { mutableStateOf("") }
@@ -974,6 +1059,7 @@ fun ImportantDatesScreen(
         onBack = onBack,
         isFavorite = isFavorite,
         onToggleFavorite = onToggleFavorite,
+        snackbarHostState = snackbarHost,
         floatingActionButton = {
             FloatingActionButton(onClick = { showAdd = true }, shape = CircleShape) {
                 Icon(Icons.Rounded.Add, contentDescription = "Add date")
@@ -986,7 +1072,9 @@ fun ImportantDatesScreen(
                     EmptyStateView(
                         icon = Icons.Rounded.Cake,
                         title = "No dates tracked",
-                        subtitle = "Save birthdays, anniversaries, and special milestones with automatic countdowns."
+                        subtitle = "Save birthdays and anniversaries to see automatic countdowns and next-year previews here.",
+                        actionLabel = "Add Date",
+                        onAction = { showAdd = true }
                     )
                 }
             }
@@ -1064,6 +1152,8 @@ fun CalendarAgendaScreen(
     val tasks by vm.tasks.collectAsStateWithLifecycle()
     val reminders by vm.reminders.collectAsStateWithLifecycle()
     val dates by vm.importantDates.collectAsStateWithLifecycle()
+    val snackbarHost = remember { SnackbarHostState() }
+    DeleteUndoSnackbar(vm, snackbarHost)
 
     var currentMonth by remember { mutableStateOf(YearMonth.now()) }
     var selectedDate by remember { mutableStateOf(LocalDate.now()) }
@@ -1118,7 +1208,8 @@ fun CalendarAgendaScreen(
         title = "Calendar & Agenda",
         onBack = onBack,
         isFavorite = isFavorite,
-        onToggleFavorite = onToggleFavorite
+        onToggleFavorite = onToggleFavorite,
+        snackbarHostState = snackbarHost
     ) { mod ->
         LazyColumn(
             modifier = mod,
@@ -1225,10 +1316,12 @@ fun CalendarAgendaScreen(
             if (agendaItems.isEmpty()) {
                 item {
                     TonalSectionCard {
-                        Text(
-                            "No tasks, reminders, or important dates on this day.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        EmptyStateView(
+                            icon = Icons.Rounded.CalendarMonth,
+                            title = "Nothing scheduled on ${selectedDate.format(DateTimeFormatter.ofPattern("MMM d"))}",
+                            subtitle = "Pick a day with a dot on the calendar, or add a task or important date from the tools below.",
+                            actionLabel = "Open Tasks",
+                            onAction = onBack
                         )
                     }
                 }
@@ -1275,6 +1368,8 @@ fun HabitsScreen(
     var showAdd by remember { mutableStateOf(false) }
     val today = LocalDate.now()
     val todayEpoch = today.toEpochDay()
+    val snackbarHost = remember { SnackbarHostState() }
+    DeleteUndoSnackbar(vm, snackbarHost)
 
     if (showAdd) {
         var name by remember { mutableStateOf("") }
@@ -1301,6 +1396,7 @@ fun HabitsScreen(
         onBack = onBack,
         isFavorite = isFavorite,
         onToggleFavorite = onToggleFavorite,
+        snackbarHostState = snackbarHost,
         floatingActionButton = {
             FloatingActionButton(onClick = { showAdd = true }, shape = CircleShape) {
                 Icon(Icons.Rounded.Add, contentDescription = "Add habit")
@@ -1313,7 +1409,9 @@ fun HabitsScreen(
                     EmptyStateView(
                         icon = Icons.Rounded.Repeat,
                         title = "No habits yet",
-                        subtitle = "Tap + to build a daily routine and track 7-day streaks."
+                        subtitle = "Create a habit to tick off each day and watch your streak build over the last 7 days.",
+                        actionLabel = "Add Habit",
+                        onAction = { showAdd = true }
                     )
                 }
             }

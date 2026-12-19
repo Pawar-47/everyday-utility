@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -79,6 +80,8 @@ fun LifeRemindersScreen(
     val context = LocalContext.current
     val allReminders by vm.reminders.collectAsStateWithLifecycle()
     val waterStats by vm.waterStats.collectAsStateWithLifecycle()
+    val snackbarHost = remember { SnackbarHostState() }
+    DeleteUndoSnackbar(vm, snackbarHost)
 
     var activeTab by remember(initialTabKey) {
         mutableStateOf(LifeReminderTab.entries.firstOrNull { it.key == initialTabKey } ?: LifeReminderTab.MEDICATION)
@@ -127,6 +130,7 @@ fun LifeRemindersScreen(
         onBack = onBack,
         isFavorite = activeTab.appletId in favoriteAppletIds,
         onToggleFavorite = { onToggleFavorite(activeTab.appletId) },
+        snackbarHostState = snackbarHost,
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { showAdd = true },

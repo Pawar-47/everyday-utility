@@ -22,6 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -79,6 +80,36 @@ class ProductivityViewModel(application: Application) : AndroidViewModel(applica
     private var pomoJob: Job? = null
     private var pomoDeadline = 0L
 
+    // --- Task deletion with one-tap undo ---
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
+
+    private var lastUndo: (suspend () -> Unit)? = null
+    private var undoJob: Job? = null
+
+    fun clearMessage() { _message.value = null }
+
+    private fun offerUndo(label: String, restore: suspend () -> Unit) {
+        lastUndo = restore
+        undoJob?.cancel()
+        undoJob = viewModelScope.launch {
+            delay(6000)
+            lastUndo = null
+        }
+        _message.value = "Deleted $label \u2014 tap Undo to restore."
+    }
+
+    fun undoLastDelete() {
+        val restore = lastUndo ?: return
+        lastUndo = null
+        undoJob?.cancel()
+        viewModelScope.launch {
+            runCatching { restore() }
+                .onSuccess { _message.value = "Restored." }
+                .onFailure { _message.value = "Could not restore: ${it.message ?: "unknown error"}." }
+        }
+    }
+
     // --- Tasks ---
     fun saveTask(title: String, notes: String, priority: Int, dueEpochDay: Long?, existing: TaskEntity? = null) {
         if (title.isBlank()) return
@@ -96,11 +127,20 @@ class ProductivityViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun deleteTask(task: TaskEntity) {
-        viewModelScope.launch { db.taskDao().delete(task) }
+        viewModelScope.launch {
+            db.taskDao().delete(task)
+            offerUndo("task \"${task.title}\"") { db.taskDao().insert(task) }
+        }
     }
 
     fun clearCompletedTasks() {
-        viewModelScope.launch { db.taskDao().clearCompleted() }
+        viewModelScope.launch {
+            val cleared = db.taskDao().getAllOnce().filter { it.isCompleted }
+            if (cleared.isEmpty()) return@launch
+            db.taskDao().clearCompleted()
+            val label = if (cleared.size == 1) "1 completed task" else "${cleared.size} completed tasks"
+            offerUndo(label) { cleared.forEach { db.taskDao().insert(it) } }
+        }
     }
 
     // --- Notes ---
@@ -121,7 +161,11 @@ class ProductivityViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun deleteNote(note: NoteEntity) {
-        viewModelScope.launch { db.noteDao().delete(note) }
+        viewModelScope.launch {
+            db.noteDao().delete(note)
+            val label = note.title.ifBlank { "untitled note" }
+            offerUndo("note \"$label\"") { db.noteDao().insert(note) }
+        }
     }
 
     // --- Shopping ---
@@ -144,11 +188,20 @@ class ProductivityViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun deleteShoppingItem(item: ShoppingItemEntity) {
-        viewModelScope.launch { db.shoppingDao().delete(item) }
+        viewModelScope.launch {
+            db.shoppingDao().delete(item)
+            offerUndo("item \"${item.name}\"") { db.shoppingDao().insert(item) }
+        }
     }
 
     fun clearCheckedShopping() {
-        viewModelScope.launch { db.shoppingDao().clearChecked() }
+        viewModelScope.launch {
+            val cleared = db.shoppingDao().getAllOnce().filter { it.isChecked }
+            if (cleared.isEmpty()) return@launch
+            db.shoppingDao().clearChecked()
+            val label = if (cleared.size == 1) "1 checked item" else "${cleared.size} checked items"
+            offerUndo(label) { cleared.forEach { db.shoppingDao().insert(it) } }
+        }
     }
 
     // --- Reminders (General + Personal Care) ---
@@ -162,7 +215,10 @@ class ProductivityViewModel(application: Application) : AndroidViewModel(applica
         metadataText: String = "",
         existing: ReminderEntity? = null
     ) {
-        if (title.isBlank() || triggerAtMillis <= System.currentTimeMillis()) return
+        if (title.isBlank() || triggerAtMillis <= System.currentTimeMillis()) {
+            _message.value = "Could not save reminder: enter a title and a time in the future."
+            return
+        }
         viewModelScope.launch {
             val entity = existing?.copy(
                 title = title.trim(),
@@ -208,6 +264,10 @@ class ProductivityViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch {
             AlarmScheduler.cancelReminder(app, reminder.id)
             db.reminderDao().delete(reminder)
+            offerUndo("reminder \"${reminder.title}\"") {
+                db.reminderDao().insert(reminder)
+                if (reminder.isEnabled) AlarmScheduler.scheduleReminder(app, reminder)
+            }
         }
     }
 
@@ -247,7 +307,10 @@ class ProductivityViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun deleteImportantDate(item: ImportantDateEntity) {
-        viewModelScope.launch { db.importantDateDao().delete(item) }
+        viewModelScope.launch {
+            db.importantDateDao().delete(item)
+            offerUndo("${item.type.lowercase()} \"${item.title}\"") { db.importantDateDao().insert(item) }
+        }
     }
 
     // --- Habits ---
@@ -271,7 +334,10 @@ class ProductivityViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun deleteHabit(habit: HabitEntity) {
-        viewModelScope.launch { db.habitDao().delete(habit) }
+        viewModelScope.launch {
+            db.habitDao().delete(habit)
+            offerUndo("habit \"${habit.name}\"") { db.habitDao().insert(habit) }
+        }
     }
 
     // --- Pomodoro ---
