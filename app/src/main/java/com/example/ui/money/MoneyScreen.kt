@@ -487,7 +487,6 @@ fun MoneyScreen(
                             }
                         }
                     }
-                    }
                 }
 
                 2 -> {
@@ -583,7 +582,6 @@ fun MoneyScreen(
                                 if (idx < spentByCat.lastIndex) OemGroupDivider()
                             }
                         }
-                    }
                     }
                 }
 

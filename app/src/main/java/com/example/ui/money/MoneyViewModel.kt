@@ -164,7 +164,7 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             dao.updateCategory(category.copy(monthlyBudget = clean))
             _message.value = if (clean <= 0.0) "Monthly budget removed for ${category.name}."
-            else "Monthly budget for ${category.name} set to ${\"%.0f\".format(clean)}."
+            else "Monthly budget for ${category.name} set to ${String.format(java.util.Locale.US, "%.0f", clean)}."
         }
     }
 
