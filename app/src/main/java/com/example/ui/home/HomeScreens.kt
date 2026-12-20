@@ -27,13 +27,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Mosque
 import androidx.compose.material.icons.rounded.Palette
@@ -65,7 +63,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -117,10 +114,9 @@ fun HomeScreen(
     prefs: UserPreferencesState,
     overview: DailyOverviewUi,
     onOpenApplet: (AppletMeta) -> Unit,
-    onOpenCategory: (AppletCategory) -> Unit
+    onOpenCategory: (AppletCategory) -> Unit,
+    onOpenSearch: () -> Unit
 ) {
-    var searchQuery by rememberSaveable { mutableStateOf("") }
-    val searchResults = remember(searchQuery) { AppletRegistry.search(searchQuery) }
     val favorites = remember(prefs.favoriteAppletIds) {
         prefs.favoriteAppletIds.mapNotNull { AppletRegistry.findById(it) }
     }
@@ -181,145 +177,117 @@ fun HomeScreen(
             }
         }
 
-        // Sleek Pill Search Bar (zero clunky outline border)
+        // Global search entry point (all saved data + tools live on one page)
         item {
             OemSearchPill(
-                query = searchQuery,
-                onQueryChange = { searchQuery = it },
-                placeholder = "Search 40+ tools, converters, notes…",
+                placeholder = "Search tasks, notes, money, tools…",
+                onClick = onOpenSearch,
                 modifier = Modifier.testTag("home_search_bar")
             )
         }
 
-        if (searchQuery.isNotBlank()) {
-            if (searchResults.isEmpty()) {
-                item {
-                    EmptyStateView(
-                        icon = Icons.Rounded.Search,
-                        title = "No matching utilities",
-                        subtitle = "Try calculator, zakat, compass, QR, paint, or reminders."
-                    )
-                }
-            } else {
-                item {
-                    SectionLabel("Matching Tools (${searchResults.size})")
-                    Spacer(Modifier.height(6.dp))
-                    OemGroupedCard {
-                        searchResults.forEachIndexed { idx, applet ->
-                            AppletGroupedRow(
-                                applet = applet,
-                                isFavorite = applet.id in prefs.favoriteAppletIds,
-                                onClick = { onOpenApplet(applet) }
-                            )
-                            if (idx < searchResults.lastIndex) OemGroupDivider()
-                        }
-                    }
-                }
-            }
-        } else {
-            // Today At A Glance Hero Card
+        // Today At A Glance Hero Card
+        item {
+            DailyOverviewHero(
+                overview = overview,
+                onTapTasks = { AppletRegistry.findById("todo")?.let(onOpenApplet) },
+                onTapPrayer = { AppletRegistry.findById("prayer_times")?.let(onOpenApplet) },
+                onTapWater = { AppletRegistry.findById("life_water")?.let(onOpenApplet) }
+            )
+        }
+
+        // Pinned Favorites (Compact 3-column squircle launchers)
+        if (favorites.isNotEmpty()) {
             item {
-                DailyOverviewHero(
-                    overview = overview,
-                    onTapTasks = { AppletRegistry.findById("todo")?.let(onOpenApplet) },
-                    onTapPrayer = { AppletRegistry.findById("prayer_times")?.let(onOpenApplet) },
-                    onTapWater = { AppletRegistry.findById("life_water")?.let(onOpenApplet) }
-                )
-            }
-
-            // Pinned Favorites (Compact 3-column squircle launchers)
-            if (favorites.isNotEmpty()) {
-                item {
-                    SectionLabel("Pinned Favorites")
-                    Spacer(Modifier.height(8.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        favorites.chunked(3).forEach { triplet ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                triplet.forEach { applet ->
-                                    QuickSquircleTile(
-                                        applet = applet,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { onOpenApplet(applet) }
-                                    )
-                                }
-                                repeat(3 - triplet.size) {
-                                    Spacer(Modifier.weight(1f))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Recently Used Horizontal Strip
-            if (recents.isNotEmpty()) {
-                item {
-                    SectionLabel("Recently Used")
-                    Spacer(Modifier.height(8.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(recents, key = { it.id }) { applet ->
-                            val tint = categoryAccentColor(applet.category)
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surface,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable { onOpenApplet(applet) }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(start = 8.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(tint.copy(alpha = 0.14f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = applet.icon,
-                                            contentDescription = null,
-                                            tint = tint,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = applet.title,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 8 Organized Utility Categories (Clean 2-column OEM grid)
-            item {
-                SectionLabel("Categories")
+                SectionLabel("Pinned Favorites")
                 Spacer(Modifier.height(8.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AppletCategory.entries.chunked(2).forEach { pair ->
+                    favorites.chunked(3).forEach { triplet ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            pair.forEach { cat ->
-                                CategoryTile(
-                                    category = cat,
-                                    count = AppletRegistry.byCategory(cat).size,
+                            triplet.forEach { applet ->
+                                QuickSquircleTile(
+                                    applet = applet,
                                     modifier = Modifier.weight(1f),
-                                    onClick = { onOpenCategory(cat) }
+                                    onClick = { onOpenApplet(applet) }
                                 )
                             }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            repeat(3 - triplet.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
+                    }
+                }
+            }
+        }
+
+        // Recently Used Horizontal Strip
+        if (recents.isNotEmpty()) {
+            item {
+                SectionLabel("Recently Used")
+                Spacer(Modifier.height(8.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(recents, key = { it.id }) { applet ->
+                        val tint = categoryAccentColor(applet.category)
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { onOpenApplet(applet) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 8.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(tint.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = applet.icon,
+                                        contentDescription = null,
+                                        tint = tint,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = applet.title,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 8 Organized Utility Categories (Clean 2-column OEM grid)
+        item {
+            SectionLabel("Categories")
+            Spacer(Modifier.height(8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                AppletCategory.entries.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        pair.forEach { cat ->
+                            CategoryTile(
+                                category = cat,
+                                count = AppletRegistry.byCategory(cat).size,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onOpenCategory(cat) }
+                            )
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -329,9 +297,8 @@ fun HomeScreen(
 
 @Composable
 private fun OemSearchPill(
-    query: String,
-    onQueryChange: (String) -> Unit,
     placeholder: String,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -340,6 +307,8 @@ private fun OemSearchPill(
         modifier = modifier
             .fillMaxWidth()
             .height(52.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier
@@ -354,42 +323,22 @@ private fun OemSearchPill(
                 modifier = Modifier.size(20.dp)
             )
             Spacer(Modifier.width(12.dp))
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                if (query.isEmpty()) {
-                    Text(
-                        text = placeholder,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = MaterialTheme.colorScheme.onSurface
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.fillMaxWidth()
+            Text(
+                text = placeholder,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+                Text(
+                    text = "Search",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                 )
-            }
-            if (query.isNotEmpty()) {
-                IconButton(
-                    onClick = { onQueryChange("") },
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Clear search",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
             }
         }
     }
@@ -687,7 +636,8 @@ fun AppletGroupedRow(
 fun ExploreScreen(
     prefs: UserPreferencesState,
     onOpenApplet: (AppletMeta) -> Unit,
-    onToggleFavorite: (String) -> Unit
+    onToggleFavorite: (String) -> Unit,
+    onOpenSearch: () -> Unit
 ) {
     var selectedCategory by rememberSaveable { mutableStateOf<AppletCategory?>(null) }
 
@@ -704,6 +654,12 @@ fun ExploreScreen(
                 text = "All Utilities",
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(12.dp))
+            OemSearchPill(
+                placeholder = "Search everything you have saved…",
+                onClick = onOpenSearch,
+                modifier = Modifier.testTag("explore_search_bar")
             )
             Spacer(Modifier.height(12.dp))
             Row(
@@ -841,7 +797,8 @@ fun CategoryDetailScreen(
 fun FavoritesScreen(
     prefs: UserPreferencesState,
     onOpenApplet: (AppletMeta) -> Unit,
-    onToggleFavorite: (String) -> Unit
+    onToggleFavorite: (String) -> Unit,
+    onOpenSearch: () -> Unit
 ) {
     val favorites = remember(prefs.favoriteAppletIds) {
         prefs.favoriteAppletIds.mapNotNull { AppletRegistry.findById(it) }
@@ -875,7 +832,9 @@ fun FavoritesScreen(
                     EmptyStateView(
                         icon = Icons.Rounded.Star,
                         title = "No pinned favorites yet",
-                        subtitle = "Explore categories and tap the star on tools you use every day."
+                        subtitle = "Pick the tools you open every day: tap the star beside any tool and it will wait for you here.",
+                        actionLabel = "Find a tool",
+                        onAction = onOpenSearch
                     )
                 }
             }

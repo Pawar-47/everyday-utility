@@ -96,6 +96,7 @@ import com.example.ui.productivity.ProductivityViewModel
 import com.example.ui.productivity.RemindersScreen
 import com.example.ui.productivity.ShoppingScreen
 import com.example.ui.productivity.TodoScreen
+import com.example.ui.search.GlobalSearchScreen
 import com.example.ui.theme.EverydayTheme
 import com.example.ui.utilities.ColorFileCodeScreen
 import com.example.ui.utilities.FlashlightMagnifierScreen
@@ -123,6 +124,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
+private val FOCUSABLE_ROUTES = setOf(
+    "applet/todo",
+    "applet/notes",
+    "applet/shopping",
+    "applet/reminders",
+    "applet/important_dates"
+)
 
 private enum class TopTab(
     val route: String,
@@ -154,13 +163,19 @@ private fun EverydayRoot(homeVm: HomeViewModel) {
 
     fun openApplet(applet: AppletMeta) {
         homeVm.recordRecent(applet.id)
-        navController.navigate(applet.route) {
+        // Screens that support a focus filter are routed with an explicit (empty) focus argument.
+        val route = if (applet.route in FOCUSABLE_ROUTES) "${applet.route}?focus=" else applet.route
+        navController.navigate(route) {
             launchSingleTop = true
         }
     }
 
     fun openCategory(cat: AppletCategory) {
         navController.navigate("category/${cat.id}")
+    }
+
+    fun openSearch() {
+        navController.navigate("search") { launchSingleTop = true }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -305,21 +320,24 @@ private fun EverydayRoot(homeVm: HomeViewModel) {
                                 prefs = prefs,
                                 overview = overview,
                                 onOpenApplet = ::openApplet,
-                                onOpenCategory = ::openCategory
+                                onOpenCategory = ::openCategory,
+                                onOpenSearch = ::openSearch
                             )
                         }
                         composable(TopTab.EXPLORE.route) {
                             ExploreScreen(
                                 prefs = prefs,
                                 onOpenApplet = ::openApplet,
-                                onToggleFavorite = homeVm::toggleFavorite
+                                onToggleFavorite = homeVm::toggleFavorite,
+                                onOpenSearch = ::openSearch
                             )
                         }
                         composable(TopTab.FAVORITES.route) {
                             FavoritesScreen(
                                 prefs = prefs,
                                 onOpenApplet = ::openApplet,
-                                onToggleFavorite = homeVm::toggleFavorite
+                                onToggleFavorite = homeVm::toggleFavorite,
+                                onOpenSearch = ::openSearch
                             )
                         }
                         composable(TopTab.SETTINGS.route) {
@@ -329,6 +347,16 @@ private fun EverydayRoot(homeVm: HomeViewModel) {
                                 backupStatus = backupStatus,
                                 backupInProgress = backupInProgress,
                                 backupError = backupError
+                            )
+                        }
+
+                        // Global search across saved data and tools
+                        composable("search") {
+                            GlobalSearchScreen(
+                                onBack = { navController.popBackStack() },
+                                onOpenRoute = { route ->
+                                    navController.navigate(route) { launchSingleTop = true }
+                                }
                             )
                         }
 
@@ -349,20 +377,61 @@ private fun EverydayRoot(homeVm: HomeViewModel) {
                         }
 
                         // A. Productivity
-                        composable("applet/todo") {
-                            TodoScreen(productivityVm, "todo" in prefs.favoriteAppletIds, { homeVm.toggleFavorite("todo") }) { navController.popBackStack() }
+                        composable(
+                            route = "applet/todo?focus={focus}",
+                            arguments = listOf(navArgument("focus") { type = NavType.StringType; nullable = true; defaultValue = null })
+                        ) { entry ->
+                            TodoScreen(
+                                productivityVm,
+                                "todo" in prefs.favoriteAppletIds,
+                                { homeVm.toggleFavorite("todo") },
+                                initialQuery = entry.arguments?.getString("focus")
+                            ) { navController.popBackStack() }
                         }
-                        composable("applet/notes") {
-                            NotesScreen(productivityVm, "notes" in prefs.favoriteAppletIds, { homeVm.toggleFavorite("notes") }) { navController.popBackStack() }
+                        composable(
+                            route = "applet/notes?focus={focus}",
+                            arguments = listOf(navArgument("focus") { type = NavType.StringType; nullable = true; defaultValue = null })
+                        ) { entry ->
+                            NotesScreen(
+                                productivityVm,
+                                "notes" in prefs.favoriteAppletIds,
+                                { homeVm.toggleFavorite("notes") },
+                                initialQuery = entry.arguments?.getString("focus")
+                            ) { navController.popBackStack() }
                         }
-                        composable("applet/shopping") {
-                            ShoppingScreen(productivityVm, prefs.currencySymbol, "shopping" in prefs.favoriteAppletIds, { homeVm.toggleFavorite("shopping") }) { navController.popBackStack() }
+                        composable(
+                            route = "applet/shopping?focus={focus}",
+                            arguments = listOf(navArgument("focus") { type = NavType.StringType; nullable = true; defaultValue = null })
+                        ) { entry ->
+                            ShoppingScreen(
+                                productivityVm,
+                                prefs.currencySymbol,
+                                "shopping" in prefs.favoriteAppletIds,
+                                { homeVm.toggleFavorite("shopping") },
+                                initialQuery = entry.arguments?.getString("focus")
+                            ) { navController.popBackStack() }
                         }
-                        composable("applet/reminders") {
-                            RemindersScreen(productivityVm, "reminders" in prefs.favoriteAppletIds, { homeVm.toggleFavorite("reminders") }) { navController.popBackStack() }
+                        composable(
+                            route = "applet/reminders?focus={focus}",
+                            arguments = listOf(navArgument("focus") { type = NavType.StringType; nullable = true; defaultValue = null })
+                        ) { entry ->
+                            RemindersScreen(
+                                productivityVm,
+                                "reminders" in prefs.favoriteAppletIds,
+                                { homeVm.toggleFavorite("reminders") },
+                                initialQuery = entry.arguments?.getString("focus")
+                            ) { navController.popBackStack() }
                         }
-                        composable("applet/important_dates") {
-                            ImportantDatesScreen(productivityVm, "important_dates" in prefs.favoriteAppletIds, { homeVm.toggleFavorite("important_dates") }) { navController.popBackStack() }
+                        composable(
+                            route = "applet/important_dates?focus={focus}",
+                            arguments = listOf(navArgument("focus") { type = NavType.StringType; nullable = true; defaultValue = null })
+                        ) { entry ->
+                            ImportantDatesScreen(
+                                productivityVm,
+                                "important_dates" in prefs.favoriteAppletIds,
+                                { homeVm.toggleFavorite("important_dates") },
+                                initialQuery = entry.arguments?.getString("focus")
+                            ) { navController.popBackStack() }
                         }
                         composable("applet/calendar_agenda") {
                             CalendarAgendaScreen(productivityVm, "calendar_agenda" in prefs.favoriteAppletIds, { homeVm.toggleFavorite("calendar_agenda") }) { navController.popBackStack() }

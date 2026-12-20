@@ -145,6 +145,7 @@ fun TodoScreen(
     vm: ProductivityViewModel,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
+    initialQuery: String? = null,
     onBack: () -> Unit
 ) {
     val tasks by vm.tasks.collectAsStateWithLifecycle()
@@ -154,11 +155,15 @@ fun TodoScreen(
     val snackbarHost = remember { SnackbarHostState() }
     DeleteUndoSnackbar(vm, snackbarHost)
 
-    val filtered = remember(tasks, filter) {
-        when (filter) {
+    val filtered = remember(tasks, filter, initialQuery) {
+        val base = when (filter) {
             "ACTIVE" -> tasks.filter { !it.isCompleted }
             "DONE" -> tasks.filter { it.isCompleted }
             else -> tasks
+        }
+        if (initialQuery.isNullOrBlank()) base
+        else base.filter {
+            it.title.contains(initialQuery, true) || it.notes.contains(initialQuery, true)
         }
     }
 
@@ -207,19 +212,25 @@ fun TodoScreen(
                 selectedIndex = filterOptions.indexOfFirst { it.first == filter }.coerceAtLeast(0),
                 onSelect = { idx -> filter = filterOptions[idx].first }
             )
+            if (!initialQuery.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                SectionLabel("Showing matches for \u201C$initialQuery\u201D")
+            }
             Spacer(Modifier.height(14.dp))
             if (filtered.isEmpty()) {
                 TonalSectionCard {
                     EmptyStateView(
                         icon = Icons.Rounded.Checklist,
-                        title = when (filter) {
-                            "ACTIVE" -> "All caught up — nothing active"
-                            "DONE" -> "No completed tasks yet"
+                        title = when {
+                            !initialQuery.isNullOrBlank() -> "No tasks match \u201C$initialQuery\u201D"
+                            filter == "ACTIVE" -> "All caught up — nothing active"
+                            filter == "DONE" -> "No completed tasks yet"
                             else -> "No tasks yet"
                         },
-                        subtitle = when (filter) {
-                            "ACTIVE" -> "Every task is ticked off. Switch to All to review them, or add something new."
-                            "DONE" -> "Tick a task's checkbox and it will appear here."
+                        subtitle = when {
+                            !initialQuery.isNullOrBlank() -> "Your list has ${tasks.size} tasks, but none match that word. Go back and try a different one."
+                            filter == "ACTIVE" -> "Every task is ticked off. Switch to All to review them, or add something new."
+                            filter == "DONE" -> "Tick a task's checkbox and it will appear here."
                             else -> "Tap Add Task to capture what needs doing, with priority and a due date."
                         },
                         actionLabel = "Add Task",
@@ -359,11 +370,12 @@ fun NotesScreen(
     vm: ProductivityViewModel,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
+    initialQuery: String? = null,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val notes by vm.notes.collectAsStateWithLifecycle()
-    var query by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf(initialQuery.orEmpty()) }
     var editingNote by remember { mutableStateOf<NoteEntity?>(null) }
     var showNew by remember { mutableStateOf(false) }
     val snackbarHost = remember { SnackbarHostState() }
@@ -562,9 +574,14 @@ fun ShoppingScreen(
     currencySymbol: String,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
+    initialQuery: String? = null,
     onBack: () -> Unit
 ) {
-    val items by vm.shoppingItems.collectAsStateWithLifecycle()
+    val allItems by vm.shoppingItems.collectAsStateWithLifecycle()
+    val items = remember(allItems, initialQuery) {
+        if (initialQuery.isNullOrBlank()) allItems
+        else allItems.filter { it.name.contains(initialQuery, true) || it.category.contains(initialQuery, true) }
+    }
     var name by remember { mutableStateOf("") }
     var qty by remember { mutableStateOf("1") }
     var priceText by remember { mutableStateOf("") }
@@ -672,8 +689,12 @@ fun ShoppingScreen(
                     TonalSectionCard {
                         EmptyStateView(
                             icon = Icons.Rounded.ShoppingCart,
-                            title = "Shopping list is empty",
-                            subtitle = "Add items above with quantities and optional prices. Checked items are cleared from the list and the basket estimate is split by aisle."
+                            title = if (initialQuery.isNullOrBlank()) "Shopping list is empty" else "No items match \u201C$initialQuery\u201D",
+                            subtitle = if (initialQuery.isNullOrBlank()) {
+                                "Add items above with quantities and optional prices. Checked items are cleared from the list and the basket estimate is split by aisle."
+                            } else {
+                                "Your list has ${allItems.size} items, but none match that word. Go back and try another name."
+                            }
                         )
                     }
                 }
@@ -725,11 +746,21 @@ fun RemindersScreen(
     vm: ProductivityViewModel,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
+    initialQuery: String? = null,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val allReminders by vm.reminders.collectAsStateWithLifecycle()
-    val general = remember(allReminders) { allReminders.filter { it.category == "GENERAL" } }
+    val general = remember(allReminders, initialQuery) {
+        allReminders
+            .filter { it.category == "GENERAL" }
+            .filter {
+                initialQuery.isNullOrBlank() ||
+                    it.title.contains(initialQuery, true) ||
+                    it.notes.contains(initialQuery, true) ||
+                    it.metadataText.contains(initialQuery, true)
+            }
+    }
     var showAdd by remember { mutableStateOf(false) }
     val snackbarHost = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -801,13 +832,21 @@ fun RemindersScreen(
             }
             if (general.isEmpty()) {
                 TonalSectionCard {
-                    EmptyStateView(
-                        icon = Icons.Rounded.NotificationsActive,
-                        title = "No reminders yet",
-                        subtitle = "Create a one-time or recurring (daily, weekly, monthly, yearly) alert for anything you need to remember.",
-                        actionLabel = "Add Reminder",
-                        onAction = { showAdd = true }
-                    )
+                    if (!initialQuery.isNullOrBlank()) {
+                        EmptyStateView(
+                            icon = Icons.Rounded.NotificationsActive,
+                            title = "No reminders match \u201C$initialQuery\u201D",
+                            subtitle = "You have ${allReminders.count { it.category == "GENERAL" }} general reminders, but none match that word."
+                        )
+                    } else {
+                        EmptyStateView(
+                            icon = Icons.Rounded.NotificationsActive,
+                            title = "No reminders yet",
+                            subtitle = "Create a one-time or recurring (daily, weekly, monthly, yearly) alert for anything you need to remember.",
+                            actionLabel = "Add Reminder",
+                            onAction = { showAdd = true }
+                        )
+                    }
                 }
             } else {
                 LazyColumn(
@@ -988,6 +1027,7 @@ fun ImportantDatesScreen(
     vm: ProductivityViewModel,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
+    initialQuery: String? = null,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1050,8 +1090,13 @@ fun ImportantDatesScreen(
     }
 
     val today = LocalDate.now()
-    val sorted = remember(dates, today) {
+    val sorted = remember(dates, today, initialQuery) {
         dates.mapNotNull { item -> nextImportantOccurrence(item, today)?.let { item to it } }
+            .filter { (item, _) ->
+                initialQuery.isNullOrBlank() ||
+                    item.title.contains(initialQuery, true) ||
+                    item.notes.contains(initialQuery, true)
+            }
             .sortedBy { it.second }
     }
 
@@ -1070,13 +1115,21 @@ fun ImportantDatesScreen(
         if (sorted.isEmpty()) {
             Box(modifier = mod.padding(20.dp)) {
                 TonalSectionCard {
-                    EmptyStateView(
-                        icon = Icons.Rounded.Cake,
-                        title = "No dates tracked",
-                        subtitle = "Save birthdays and anniversaries to see automatic countdowns and next-year previews here.",
-                        actionLabel = "Add Date",
-                        onAction = { showAdd = true }
-                    )
+                    if (!initialQuery.isNullOrBlank()) {
+                        EmptyStateView(
+                            icon = Icons.Rounded.Cake,
+                            title = "No dates match \u201C$initialQuery\u201D",
+                            subtitle = "Nothing saved matches that name. Go back and try another word, or open this tool from Home to see all ${dates.size} tracked dates."
+                        )
+                    } else {
+                        EmptyStateView(
+                            icon = Icons.Rounded.Cake,
+                            title = "No dates tracked",
+                            subtitle = "Save birthdays and anniversaries to see automatic countdowns and next-year previews here.",
+                            actionLabel = "Add Date",
+                            onAction = { showAdd = true }
+                        )
+                    }
                 }
             }
         } else {
