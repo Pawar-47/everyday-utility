@@ -138,6 +138,15 @@ object AppletRegistry {
             keywords = listOf("habit", "streak", "routine", "daily")
         ),
         AppletMeta(
+            id = "weekly_review",
+            route = "applet/weekly_review",
+            title = "Weekly Review",
+            subtitle = "Last 7 days: tasks, habits, money & water",
+            category = AppletCategory.PRODUCTIVITY,
+            icon = Icons.Rounded.DateRange,
+            keywords = listOf("weekly review", "summary", "insights", "report", "last 7 days")
+        ),
+        AppletMeta(
             id = "pomodoro",
             route = "applet/pomodoro",
             title = "Pomodoro Focus",
@@ -512,6 +521,22 @@ object AppletRegistry {
     )
 
     fun findById(id: String): AppletMeta? = allApplets.firstOrNull { it.id == id }
+
+    /** Applet screens that accept an optional `focus` query argument to pre-filter their list. */
+    private val focusableRoutes = setOf(
+        "applet/todo",
+        "applet/notes",
+        "applet/shopping",
+        "applet/reminders",
+        "applet/important_dates"
+    )
+
+    /**
+     * Builds a navigation route, appending an explicit focus argument for screens that
+     * support pre-filtering so plain and focused entries always match their destination.
+     */
+    fun routeWithFocus(route: String, focus: String?): String =
+        if (route in focusableRoutes) "$route?focus=${android.net.Uri.encode(focus.orEmpty())}" else route
 
     fun search(query: String): List<AppletMeta> {
         val q = query.trim().lowercase()

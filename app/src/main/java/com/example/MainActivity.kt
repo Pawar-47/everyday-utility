@@ -106,6 +106,7 @@ import com.example.ui.utilities.QrScannerScreen
 import com.example.ui.utilities.SpeedTestScreen
 import com.example.ui.utilities.TextToolsScreen
 import com.example.ui.utilities.TimersStopwatchScreen
+import com.example.ui.weeklyreview.WeeklyReviewScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -124,14 +125,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
-
-private val FOCUSABLE_ROUTES = setOf(
-    "applet/todo",
-    "applet/notes",
-    "applet/shopping",
-    "applet/reminders",
-    "applet/important_dates"
-)
 
 private enum class TopTab(
     val route: String,
@@ -164,7 +157,7 @@ private fun EverydayRoot(homeVm: HomeViewModel) {
     fun openApplet(applet: AppletMeta) {
         homeVm.recordRecent(applet.id)
         // Screens that support a focus filter are routed with an explicit (empty) focus argument.
-        val route = if (applet.route in FOCUSABLE_ROUTES) "${applet.route}?focus=" else applet.route
+        val route = AppletRegistry.routeWithFocus(applet.route, null)
         navController.navigate(route) {
             launchSingleTop = true
         }
@@ -441,6 +434,14 @@ private fun EverydayRoot(homeVm: HomeViewModel) {
                         }
                         composable("applet/pomodoro") {
                             PomodoroScreen(productivityVm, "pomodoro" in prefs.favoriteAppletIds, { homeVm.toggleFavorite("pomodoro") }) { navController.popBackStack() }
+                        }
+                        composable("applet/weekly_review") {
+                            WeeklyReviewScreen(
+                                isFavorite = "weekly_review" in prefs.favoriteAppletIds,
+                                onToggleFavorite = { homeVm.toggleFavorite("weekly_review") },
+                                onOpenRoute = { route -> navController.navigate(route) { launchSingleTop = true } },
+                                onBack = { navController.popBackStack() }
+                            )
                         }
 
                         // B. Calculators & Converters

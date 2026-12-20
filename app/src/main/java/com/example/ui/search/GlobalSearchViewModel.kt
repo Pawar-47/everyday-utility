@@ -1,7 +1,6 @@
 package com.example.ui.search
 
 import android.app.Application
-import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.EverydayApp
@@ -101,10 +100,10 @@ object GlobalSearchEngine {
     private fun matches(text: String?, query: String): Boolean =
         text != null && text.contains(query, ignoreCase = true)
 
-    private fun appletRoute(path: String): String = path
+    private fun appletRoute(path: String): String = AppletRegistry.routeWithFocus(path, null)
 
     private fun focusRoute(base: String, focus: String): String =
-        "$base?focus=${Uri.encode(focus)}"
+        AppletRegistry.routeWithFocus(base, focus)
 
     fun search(data: SearchData, rawQuery: String): List<SearchGroup> {
         val query = rawQuery.trim()
@@ -204,7 +203,7 @@ object GlobalSearchEngine {
                     matches(it.category.title, query) || it.keywords.any { keyword -> keyword.contains(query, true) }
             }
             .map { applet ->
-                SearchHit(SearchKind.APPLET, applet.title, applet.subtitle, appletRoute(applet.route))
+                SearchHit(SearchKind.APPLET, applet.title, applet.subtitle, AppletRegistry.routeWithFocus(applet.route, null))
             }
 
         return listOf(

@@ -30,6 +30,7 @@ data class UserPreferencesState(
     val waterGoalMl: Int = 2000,
     val waterTodayMl: Int = 0,
     val waterTodayEpochDay: Long = 0L,
+    val waterHistory: Map<Long, Int> = emptyMap(),
     val prayerCityName: String = "Makkah",
     val prayerLatitude: Double = 21.4225,
     val prayerLongitude: Double = 39.8262,
@@ -68,6 +69,7 @@ class AppPreferences(private val context: Context) {
         val WATER_GOAL = intPreferencesKey("water_goal_ml")
         val WATER_TODAY = intPreferencesKey("water_today_ml")
         val WATER_DAY = longPreferencesKey("water_today_epoch_day")
+        val WATER_HISTORY = stringPreferencesKey("water_daily_history")
         val PRAYER_CITY = stringPreferencesKey("prayer_city")
         val PRAYER_LAT = doublePreferencesKey("prayer_lat")
         val PRAYER_LON = doublePreferencesKey("prayer_lon")
@@ -114,6 +116,7 @@ class AppPreferences(private val context: Context) {
             waterGoalMl = prefs[Keys.WATER_GOAL] ?: 2000,
             waterTodayMl = prefs[Keys.WATER_TODAY] ?: 0,
             waterTodayEpochDay = prefs[Keys.WATER_DAY] ?: 0L,
+            waterHistory = decodeWaterHistory(prefs[Keys.WATER_HISTORY]),
             prayerCityName = prefs[Keys.PRAYER_CITY] ?: "Makkah",
             prayerLatitude = prefs[Keys.PRAYER_LAT] ?: 21.4225,
             prayerLongitude = prefs[Keys.PRAYER_LON] ?: 39.8262,
@@ -187,8 +190,12 @@ class AppPreferences(private val context: Context) {
     suspend fun addWaterIntake(deltaMl: Int, epochDay: Long) {
         context.dataStore.edit { prefs ->
             val current = if (prefs[Keys.WATER_DAY] == epochDay) prefs[Keys.WATER_TODAY] ?: 0 else 0
-            prefs[Keys.WATER_TODAY] = (current + deltaMl).coerceIn(0, 10000)
+            val updated = (current + deltaMl).coerceIn(0, 10000)
+            prefs[Keys.WATER_TODAY] = updated
             prefs[Keys.WATER_DAY] = epochDay
+            val history = decodeWaterHistory(prefs[Keys.WATER_HISTORY]).toMutableMap()
+            history[epochDay] = updated
+            prefs[Keys.WATER_HISTORY] = encodeWaterHistory(history, newestDay = epochDay)
         }
     }
 
@@ -233,4 +240,22 @@ class AppPreferences(private val context: Context) {
     suspend fun setCurrencySymbol(symbol: String) {
         context.dataStore.edit { it[Keys.CURRENCY_SYMBOL] = symbol }
     }
+
+    private fun decodeWaterHistory(raw: String?): Map<Long, Int> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return raw.split(",").mapNotNull { entry ->
+            val parts = entry.split(":")
+            if (parts.size != 2) return@mapNotNull null
+            val day = parts[0].trim().toLongOrNull() ?: return@mapNotNull null
+            val ml = parts[1].trim().toIntOrNull() ?: return@mapNotNull null
+            day to ml
+        }.toMap()
+    }
+
+    /** Keeps roughly a month of daily totals so weekly reviews can compute an average. */
+    private fun encodeWaterHistory(history: Map<Long, Int>, newestDay: Long): String =
+        history.entries
+            .filter { it.key >= newestDay - 30 && it.key <= newestDay }
+            .sortedBy { it.key }
+            .joinToString(",") { "${it.key}:${it.value}" }
 }
