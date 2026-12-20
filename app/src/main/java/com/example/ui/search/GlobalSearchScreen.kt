@@ -1,7 +1,6 @@
 package com.example.ui.search
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +63,7 @@ import com.example.ui.components.OemGroupDivider
 import com.example.ui.components.OemGroupedCard
 import com.example.ui.components.OemSegmentedTabs
 import com.example.ui.components.SectionLabel
+import com.example.ui.components.pressable
 
 private val searchFilters = listOf("All", "Tasks", "Notes", "Money", "Reminders")
 
@@ -260,7 +260,7 @@ private fun SearchResultRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .pressable(onClick = onClick, pressedScale = 0.985f)
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
