@@ -207,6 +207,10 @@ fun OemSegmentedTabs(
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainer,
+        border = androidx.compose.foundation.BorderStroke(
+            width = 0.8.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        ),
         modifier = modifier.fillMaxWidth()
     ) {
         val useScroll = options.size > 3 || options.sumOf { it.length } > 28
@@ -264,11 +268,15 @@ private fun SegmentedPillItem(
     Surface(
         shape = CircleShape,
         color = bg,
-        shadowElevation = if (selected) 1.dp else 0.dp,
+        shadowElevation = if (selected) 2.dp else 0.dp,
+        border = if (selected) androidx.compose.foundation.BorderStroke(
+            width = 0.8.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        ) else null,
         modifier = modifier
             .height(38.dp)
             .clip(CircleShape)
-            .clickable(onClick = onClick)
+            .pressable(onClick = onClick, pressedScale = 0.94f)
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -297,8 +305,12 @@ fun TonalSectionCard(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = containerColor
+        shape = RoundedCornerShape(26.dp),
+        color = containerColor,
+        border = androidx.compose.foundation.BorderStroke(
+            width = 0.8.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        )
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
@@ -308,23 +320,30 @@ fun TonalSectionCard(
 }
 
 /**
- * Subtle OEM atmospheric hero card for primary metric readouts.
+ * Atmospheric hero card for primary metric readouts: a soft emerald wash,
+ * a hairline edge and a warm corner glow that reads as depth, not decoration.
  */
 @Composable
 fun OemHeroCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val startColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-    val endColor = MaterialTheme.colorScheme.surface
+    val startColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+    val midColor = MaterialTheme.colorScheme.surface
+    val glow = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f)
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(26.dp),
-        color = Color.Transparent
+        shape = RoundedCornerShape(28.dp),
+        color = Color.Transparent,
+        border = androidx.compose.foundation.BorderStroke(
+            width = 0.8.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        )
     ) {
         Column(
             modifier = Modifier
-                .background(Brush.linearGradient(listOf(startColor, endColor)))
+                .background(Brush.linearGradient(listOf(startColor, midColor)))
+                .background(Brush.radialGradient(listOf(glow, Color.Transparent)))
                 .padding(20.dp),
             content = content
         )
@@ -342,7 +361,11 @@ fun OemGroupedCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surface
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(
+            width = 0.8.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        )
     ) {
         Column(content = content)
     }

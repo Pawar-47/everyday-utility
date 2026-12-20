@@ -23,6 +23,7 @@ import java.time.format.DateTimeFormatter
 
 data class DailyOverviewUi(
     val openTasksCount: Int = 0,
+    val completedTasksCount: Int = 0,
     val activeRemindersCount: Int = 0,
     val waterMl: Int = 0,
     val waterGoalMl: Int = 2000,
@@ -60,6 +61,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
         DailyOverviewUi(
             openTasksCount = tasks.count { !it.isCompleted },
+            completedTasksCount = tasks.count { it.isCompleted },
             activeRemindersCount = reminders.count { it.isEnabled },
             waterMl = waterToday,
             waterGoalMl = p.waterGoalMl,

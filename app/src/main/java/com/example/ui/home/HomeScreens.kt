@@ -46,11 +46,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -70,6 +71,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.preferences.UserPreferencesState
 import com.example.ui.applets.AppletCategory
 import com.example.ui.applets.AppletMeta
@@ -82,6 +84,7 @@ import com.example.ui.components.OemHeroCard
 import com.example.ui.components.OemSegmentedTabs
 import com.example.ui.components.SectionLabel
 import com.example.ui.components.TonalSectionCard
+import com.example.ui.components.pressable
 import com.example.ui.theme.CatCalculatorTint
 import com.example.ui.theme.CatCareTint
 import com.example.ui.theme.CatHouseholdTint
@@ -135,45 +138,75 @@ fun HomeScreen(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // Expressive One UI / Pixel header
+        // Editorial header: brand whisper, time-aware greeting, exact date.
         item {
-            val todayLabel = remember {
-                LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMM d"))
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
-            ) {
-                Column {
-                    Text(
-                        text = todayLabel.uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "Everyday",
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.Bold
-                    )
+            val now = LocalDate.now()
+            val todayLabel = remember { now.format(DateTimeFormatter.ofPattern("EEEE, MMMM d")) }
+            val greeting = remember {
+                val hour = java.time.LocalTime.now().hour
+                when {
+                    hour < 5 -> "Good night"
+                    hour < 12 -> "Good morning"
+                    hour < 17 -> "Good afternoon"
+                    hour < 21 -> "Good evening"
+                    else -> "Good night"
                 }
-                if (overview.hijriLabel.isNotBlank()) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface
-                    ) {
+            }
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                        Spacer(Modifier.width(8.dp))
                         Text(
-                            text = overview.hijriLabel,
+                            text = "EVERYDAY",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.4.sp
                         )
                     }
+                    if (overview.hijriLabel.isNotBlank()) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = androidx.compose.foundation.BorderStroke(
+                                width = 0.8.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                            )
+                        ) {
+                            Text(
+                                text = overview.hijriLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
                 }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = greeting,
+                    style = MaterialTheme.typography.displayMedium,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.6).sp
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = todayLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
@@ -351,96 +384,140 @@ private fun DailyOverviewHero(
     onTapPrayer: () -> Unit,
     onTapWater: () -> Unit
 ) {
+    val totalTasks = overview.openTasksCount + overview.completedTasksCount
+    val taskProgress = if (totalTasks == 0) 0f
+    else overview.completedTasksCount.toFloat() / totalTasks
+    val waterProgress = if (overview.waterGoalMl <= 0) 0f
+    else (overview.waterMl.toFloat() / overview.waterGoalMl).coerceIn(0f, 1f)
+
     OemHeroCard {
-        Text(
-            text = "TODAY AT A GLANCE",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Spacer(Modifier.height(14.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            HeroStatItem(
-                icon = Icons.Rounded.CheckCircle,
-                tint = CatProductivityTint,
-                value = "${overview.openTasksCount}",
-                label = "Open Tasks",
-                modifier = Modifier.weight(1f),
-                onClick = onTapTasks
-            )
-            VerticalDivider(
-                modifier = Modifier.height(42.dp),
-                thickness = 0.75.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-            )
-            HeroStatItem(
-                icon = Icons.Rounded.Mosque,
-                tint = CatIslamicTint,
-                value = overview.nextPrayerTime.ifBlank { "--:--" },
-                label = "Next: ${overview.nextPrayerLabel}",
-                modifier = Modifier.weight(1.1f),
-                onClick = onTapPrayer
-            )
-            VerticalDivider(
-                modifier = Modifier.height(42.dp),
-                thickness = 0.75.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-            )
-            HeroStatItem(
-                icon = Icons.Rounded.WaterDrop,
-                tint = CatSensorTint,
-                value = "${overview.waterMl} ml",
-                label = "Water",
-                modifier = Modifier.weight(1f),
-                onClick = onTapWater
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "NEXT PRAYER",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.sp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Mosque,
+                        contentDescription = null,
+                        tint = CatIslamicTint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (overview.nextPrayerLabel.isBlank()) "Prayer times" else overview.nextPrayerLabel,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                border = androidx.compose.foundation.BorderStroke(
+                    width = 0.8.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                ),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .pressable(onClick = onTapPrayer, pressedScale = 0.94f)
+            ) {
+                Text(
+                    text = overview.nextPrayerTime.ifBlank { "--:--" },
+                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMono),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+            }
         }
+
+        Spacer(Modifier.height(16.dp))
+        HorizontalDivider(
+            thickness = 0.7.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        )
+        Spacer(Modifier.height(14.dp))
+
+        HeroProgressRow(
+            icon = Icons.Rounded.CheckCircle,
+            tint = CatProductivityTint,
+            title = "Tasks",
+            detail = if (totalTasks == 0) "Nothing added yet" else "${overview.completedTasksCount} of $totalTasks done \u00B7 ${overview.openTasksCount} left",
+            progress = taskProgress,
+            onClick = onTapTasks
+        )
+        Spacer(Modifier.height(12.dp))
+        HeroProgressRow(
+            icon = Icons.Rounded.WaterDrop,
+            tint = CatSensorTint,
+            title = "Water",
+            detail = "${overview.waterMl} of ${overview.waterGoalMl} ml",
+            progress = waterProgress,
+            onClick = onTapWater
+        )
     }
 }
 
 @Composable
-private fun HeroStatItem(
+private fun HeroProgressRow(
     icon: ImageVector,
     tint: Color,
-    value: String,
-    label: String,
-    modifier: Modifier = Modifier,
+    title: String,
+    detail: String,
+    progress: Float,
     onClick: () -> Unit
 ) {
-    Column(
-        modifier = modifier
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .pressable(onClick = onClick, pressedScale = 0.98f)
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(15.dp)
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMono),
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(17.dp))
+        Spacer(Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(7.dp)
+                    .clip(CircleShape),
+                color = tint,
+                trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f)
             )
         }
-        Spacer(Modifier.height(3.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
@@ -454,10 +531,14 @@ private fun QuickSquircleTile(
     Surface(
         modifier = modifier
             .clip(RoundedCornerShape(22.dp))
-            .clickable(onClick = onClick)
+            .pressable(onClick = onClick)
             .testTag("quick_tile_${applet.id}"),
         shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(
+            width = 0.8.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        )
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 14.dp),
@@ -467,7 +548,7 @@ private fun QuickSquircleTile(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(RoundedCornerShape(15.dp))
-                    .background(tint.copy(alpha = 0.14f)),
+                    .background(tint.copy(alpha = 0.13f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -501,10 +582,14 @@ private fun CategoryTile(
     Surface(
         modifier = modifier
             .clip(RoundedCornerShape(24.dp))
-            .clickable(onClick = onClick)
+            .pressable(onClick = onClick)
             .testTag("category_tile_${category.id}"),
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surface
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(
+            width = 0.8.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        )
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -516,7 +601,7 @@ private fun CategoryTile(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(tint.copy(alpha = 0.14f)),
+                        .background(tint.copy(alpha = 0.13f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -526,16 +611,19 @@ private fun CategoryTile(
                         modifier = Modifier.size(22.dp)
                     )
                 }
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "$count",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.width(2.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                        contentDescription = null,
+                        modifier = Modifier.size(11.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
                     )
                 }
             }
