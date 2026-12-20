@@ -63,6 +63,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -138,7 +139,7 @@ fun HomeScreen(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // Editorial header: brand whisper, time-aware greeting, exact date.
+        // Brand masthead: a full-width emerald panel carrying greeting, date and search.
         item {
             val now = LocalDate.now()
             val todayLabel = remember { now.format(DateTimeFormatter.ofPattern("EEEE, MMMM d")) }
@@ -152,71 +153,128 @@ fun HomeScreen(
                     else -> "Good night"
                 }
             }
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "EVERYDAY",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.4.sp
-                        )
-                    }
-                    if (overview.hijriLabel.isNotBlank()) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surface,
-                            border = androidx.compose.foundation.BorderStroke(
-                                width = 0.8.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            val onHeader = MaterialTheme.colorScheme.onPrimary
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(32.dp),
+                color = MaterialTheme.colorScheme.primary
+            ) {
+                Column(
+                    modifier = Modifier
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.primary,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.82f)
+                                )
                             )
-                        ) {
+                        )
+                        .background(
+                            Brush.radialGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.32f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                        .padding(horizontal = 20.dp, vertical = 20.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(onHeader)
+                            )
+                            Spacer(Modifier.width(8.dp))
                             Text(
-                                text = overview.hijriLabel,
+                                text = "EVERYDAY",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = onHeader,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.6.sp
+                            )
+                        }
+                        if (overview.hijriLabel.isNotBlank()) {
+                            Surface(
+                                shape = CircleShape,
+                                color = onHeader.copy(alpha = 0.16f)
+                            ) {
+                                Text(
+                                    text = overview.hijriLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = onHeader,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = greeting,
+                        style = MaterialTheme.typography.displayMedium,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.8).sp,
+                        color = onHeader
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = todayLabel,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = onHeader.copy(alpha = 0.78f)
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = onHeader.copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .clip(CircleShape)
+                            .pressable(onClick = onOpenSearch, pressedScale = 0.98f)
+                            .testTag("home_search_bar")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "Search",
+                                tint = onHeader,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = "Search everything…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = onHeader.copy(alpha = 0.82f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                modifier = Modifier.weight(1f)
                             )
+                            Surface(shape = CircleShape, color = onHeader.copy(alpha = 0.18f)) {
+                                Text(
+                                    text = "Go",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = onHeader,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = greeting,
-                    style = MaterialTheme.typography.displayMedium,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.6).sp
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = todayLabel,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
-        }
-
-        // Global search entry point (all saved data + tools live on one page)
-        item {
-            OemSearchPill(
-                placeholder = "Search tasks, notes, money, tools…",
-                onClick = onOpenSearch,
-                modifier = Modifier.testTag("home_search_bar")
-            )
         }
 
         // Today At A Glance Hero Card
@@ -1268,6 +1326,20 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
+        }
+
+        // Build identity — lets you confirm which build is installed.
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = "Everyday ${com.example.BuildConfig.VERSION_NAME} (build ${com.example.BuildConfig.VERSION_CODE})",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
