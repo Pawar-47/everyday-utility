@@ -57,6 +57,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.ui.applets.AppletCategory
 import com.example.ui.applets.AppletMeta
+import com.example.ui.applets.AppletRegistry
 import com.example.ui.calculators.CalculatorStandardScreen
 import com.example.ui.calculators.DateAgeScreen
 import com.example.ui.calculators.FuelElectricityScreen
