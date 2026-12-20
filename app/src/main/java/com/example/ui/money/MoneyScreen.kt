@@ -1,5 +1,6 @@
 package com.example.ui.money
 
+import android.app.DatePickerDialog
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -57,11 +58,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.ExpenseCategoryEntity
 import com.example.data.local.SavingsGoalEntity
+import com.example.data.local.TransactionEntity
 import com.example.ui.calculators.NumField
 import com.example.ui.components.AppletScaffold
 import com.example.ui.components.EmptyStateView
@@ -71,6 +74,7 @@ import com.example.ui.components.OemHeroCard
 import com.example.ui.components.OemSegmentedTabs
 import com.example.ui.components.SectionLabel
 import com.example.ui.components.TonalSectionCard
+import com.example.ui.components.pressable
 import com.example.ui.productivity.ReminderCreateDialog
 import com.example.ui.theme.JetBrainsMono
 import kotlinx.coroutines.launch
@@ -81,12 +85,12 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val chartColors = listOf(
-    Color(0xFF155466),
-    Color(0xFFB56024),
-    Color(0xFF2E6F5E),
-    Color(0xFF4A7C9B),
-    Color(0xFFD18B49),
-    Color(0xFF5D6B73)
+    Color(0xFF0C5B4C),
+    Color(0xFFA9641C),
+    Color(0xFF356859),
+    Color(0xFF2C5A78),
+    Color(0xFF8C5A2B),
+    Color(0xFF4C5C57)
 )
 
 @Composable
@@ -100,6 +104,7 @@ fun MoneyScreen(
     val wallets by vm.wallets.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val transactions by vm.transactions.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val goals by vm.savingsGoals.collectAsStateWithLifecycle()
     val bills by vm.billReminders.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
@@ -126,6 +131,16 @@ fun MoneyScreen(
     var showAddBill by remember { mutableStateOf(false) }
     var showAddGoal by remember { mutableStateOf(false) }
     var depositGoal by remember { mutableStateOf<SavingsGoalEntity?>(null) }
+    var editingTx by remember { mutableStateOf<TransactionEntity?>(null) }
+
+    // Transaction filters (this month, wallet, category, type, note text).
+    var onlyThisMonth by rememberSaveable { mutableStateOf(true) }
+    var walletFilter by rememberSaveable { mutableStateOf<Long?>(null) }
+    var categoryFilter by rememberSaveable { mutableStateOf<Long?>(null) }
+    var typeFilter by rememberSaveable { mutableStateOf("ALL") }
+    var noteFilter by rememberSaveable { mutableStateOf("") }
+    val filtersActive = !onlyThisMonth || walletFilter != null || categoryFilter != null ||
+        typeFilter != "ALL" || noteFilter.isNotBlank()
 
     val totalBalance = remember(wallets) { wallets.sumOf { it.balance } }
     val nowMonth = remember { LocalDate.now().withDayOfMonth(1) }
@@ -137,6 +152,28 @@ fun MoneyScreen(
     }
     val monthIncome = remember(monthTxs) { monthTxs.filter { it.type == "INCOME" }.sumOf { it.amount } }
     val monthExpense = remember(monthTxs) { monthTxs.filter { it.type == "EXPENSE" }.sumOf { it.amount } }
+
+    val filteredTxs = remember(
+        transactions, onlyThisMonth, walletFilter, categoryFilter, typeFilter, noteFilter, nowMonth
+    ) {
+        transactions.filter { tx ->
+            val day = Instant.ofEpochMilli(tx.timestampMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+            val inPeriod = !onlyThisMonth || (!day.isBefore(nowMonth) && day.isBefore(nowMonth.plusMonths(1)))
+            val walletOk = walletFilter == null || tx.walletId == walletFilter
+            val categoryOk = categoryFilter == null || tx.categoryId == categoryFilter
+            val typeOk = typeFilter == "ALL" || tx.type == typeFilter
+            val noteOk = noteFilter.isBlank() || tx.note.contains(noteFilter, true)
+            inPeriod && walletOk && categoryOk && typeOk && noteOk
+        }
+    }
+
+    fun clearFilters() {
+        onlyThisMonth = true
+        walletFilter = null
+        categoryFilter = null
+        typeFilter = "ALL"
+        noteFilter = ""
+    }
 
     if (showAddTx && wallets.isNotEmpty() && categories.isNotEmpty()) {
         var type by remember { mutableStateOf("EXPENSE") }
@@ -187,6 +224,102 @@ fun MoneyScreen(
                 ) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { showAddTx = false }) { Text("Cancel") } }
+        )
+    }
+
+    editingTx?.let { original ->
+        var type by remember(original.id) { mutableStateOf(original.type) }
+        var amountStr by remember(original.id) {
+            mutableStateOf(String.format(Locale.US, "%.2f", original.amount))
+        }
+        var note by remember(original.id) { mutableStateOf(original.note) }
+        var isRec by remember(original.id) { mutableStateOf(original.isRecurring) }
+        var walletId by remember(original.id) { mutableLongStateOf(original.walletId) }
+        val cats = categories.filter { it.type == type }
+        var catId by remember(original.id, type, cats) {
+            mutableLongStateOf(cats.firstOrNull()?.id ?: original.categoryId)
+        }
+        var day by remember(original.id) {
+            mutableStateOf(
+                Instant.ofEpochMilli(original.timestampMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+            )
+        }
+        val amount = amountStr.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
+
+        AlertDialog(
+            onDismissRequest = { editingTx = null },
+            title = { Text("Edit Transaction") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = type == "EXPENSE", onClick = { type = "EXPENSE" }, label = { Text("Expense") })
+                        FilterChip(selected = type == "INCOME", onClick = { type = "INCOME" }, label = { Text("Income") })
+                    }
+                    NumField(amountStr, { amountStr = it }, "Amount ($currencySymbol)", Modifier.fillMaxWidth())
+                    Text("Wallet", style = MaterialTheme.typography.labelMedium)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(wallets) { w ->
+                            FilterChip(selected = walletId == w.id, onClick = { walletId = w.id }, label = { Text(w.name) })
+                        }
+                    }
+                    Text("Category", style = MaterialTheme.typography.labelMedium)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(cats) { c ->
+                            FilterChip(selected = catId == c.id, onClick = { catId = c.id }, label = { Text(c.name) })
+                        }
+                    }
+                    OutlinedTextField(
+                        value = note,
+                        onValueChange = { note = it },
+                        label = { Text("Note (optional)") },
+                        singleLine = true
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            DatePickerDialog(
+                                context,
+                                { _, y, m, d -> day = LocalDate.of(y, m + 1, d) },
+                                day.year,
+                                day.monthValue - 1,
+                                day.dayOfMonth
+                            ).show()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(day.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")))
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Recurring label only", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = isRec, onCheckedChange = { isRec = it })
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val time = Instant.ofEpochMilli(original.timestampMillis)
+                            .atZone(ZoneId.systemDefault()).toLocalTime()
+                        val millis = day.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                        vm.updateTransaction(
+                            original = original,
+                            walletId = walletId,
+                            categoryId = catId,
+                            type = type,
+                            amount = checkNotNull(amount),
+                            note = note,
+                            isRecurring = isRec,
+                            timestampMillis = millis
+                        )
+                        editingTx = null
+                    },
+                    enabled = amount != null && catId > 0 && wallets.any { it.id == walletId }
+                ) { Text("Save Changes") }
+            },
+            dismissButton = { TextButton(onClick = { editingTx = null }) { Text("Cancel") } }
         )
     }
 
@@ -388,22 +521,120 @@ fun MoneyScreen(
                             }
                         }
                     }
-                    if (transactions.isEmpty()) {
+                    if (transactions.isNotEmpty()) {
                         item {
                             TonalSectionCard {
-                                EmptyStateView(
-                                    icon = Icons.Rounded.AccountBalanceWallet,
-                                    title = "No transactions yet",
-                                    subtitle = if (wallets.isEmpty()) "Add a wallet first, then log your first expense or income here." else "Log your first expense or income to start tracking budgets and spending.",
-                                    actionLabel = if (wallets.isEmpty()) "Add Wallet" else "Log Transaction",
-                                    onAction = { if (wallets.isEmpty()) showAddWallet = true else showAddTx = true }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "Filters",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    if (filtersActive) {
+                                        TextButton(onClick = { clearFilters() }) { Text("Clear filters") }
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FilterChip(
+                                        selected = onlyThisMonth,
+                                        onClick = { onlyThisMonth = !onlyThisMonth },
+                                        label = { Text("This month") }
+                                    )
+                                    listOf("ALL" to "All", "EXPENSE" to "Expense", "INCOME" to "Income").forEach { (key, label) ->
+                                        FilterChip(
+                                            selected = typeFilter == key,
+                                            onClick = { typeFilter = key },
+                                            label = { Text(label) }
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    item {
+                                        FilterChip(
+                                            selected = walletFilter == null,
+                                            onClick = { walletFilter = null },
+                                            label = { Text("All wallets") }
+                                        )
+                                    }
+                                    items(wallets) { w ->
+                                        FilterChip(
+                                            selected = walletFilter == w.id,
+                                            onClick = { walletFilter = if (walletFilter == w.id) null else w.id },
+                                            label = { Text(w.name) }
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    item {
+                                        FilterChip(
+                                            selected = categoryFilter == null,
+                                            onClick = { categoryFilter = null },
+                                            label = { Text("All categories") }
+                                        )
+                                    }
+                                    items(categories) { c ->
+                                        FilterChip(
+                                            selected = categoryFilter == c.id,
+                                            onClick = { categoryFilter = if (categoryFilter == c.id) null else c.id },
+                                            label = { Text(c.name) }
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedTextField(
+                                    value = noteFilter,
+                                    onValueChange = { noteFilter = it },
+                                    label = { Text("Filter by note") },
+                                    singleLine = true,
+                                    shape = CircleShape,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = if (filtersActive) {
+                                        "${filteredTxs.size} of ${transactions.size} transactions match"
+                                    } else {
+                                        "${transactions.size} transactions \u00B7 showing all"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    if (filteredTxs.isEmpty()) {
+                        item {
+                            TonalSectionCard {
+                                if (transactions.isEmpty()) {
+                                    EmptyStateView(
+                                        icon = Icons.Rounded.AccountBalanceWallet,
+                                        title = "No transactions yet",
+                                        subtitle = if (wallets.isEmpty()) "Add a wallet first, then log your first expense or income here." else "Log your first expense or income to start tracking budgets and spending.",
+                                        actionLabel = if (wallets.isEmpty()) "Add Wallet" else "Log Transaction",
+                                        onAction = { if (wallets.isEmpty()) showAddWallet = true else showAddTx = true }
+                                    )
+                                } else {
+                                    EmptyStateView(
+                                        icon = Icons.Rounded.AccountBalanceWallet,
+                                        title = "No transactions match these filters",
+                                        subtitle = "${transactions.size} transactions are saved, but none fit the current period, wallet, category, type and note filters.",
+                                        actionLabel = "Clear filters",
+                                        onAction = { clearFilters() }
+                                    )
+                                }
                             }
                         }
                     } else {
                         item {
                             OemGroupedCard {
-                                transactions.forEachIndexed { idx, tx ->
+                                filteredTxs.forEachIndexed { idx, tx ->
                                     val cat = categories.firstOrNull { it.id == tx.categoryId }
                                     val wallet = wallets.firstOrNull { it.id == tx.walletId }
                                     val dateStr = Instant.ofEpochMilli(tx.timestampMillis).atZone(ZoneId.systemDefault())
@@ -411,6 +642,7 @@ fun MoneyScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .pressable(onClick = { editingTx = tx }, pressedScale = 0.99f)
                                             .padding(horizontal = 18.dp, vertical = 14.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -424,7 +656,9 @@ fun MoneyScreen(
                                                     if (tx.isRecurring) "Recurring" else null
                                                 ).joinToString(" • "),
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                             )
                                         }
                                         Text(
@@ -442,7 +676,7 @@ fun MoneyScreen(
                                             Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete transaction", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
-                                    if (idx < transactions.lastIndex) OemGroupDivider()
+                                    if (idx < filteredTxs.lastIndex) OemGroupDivider()
                                 }
                             }
                         }

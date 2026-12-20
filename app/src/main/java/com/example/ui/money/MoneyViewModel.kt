@@ -89,8 +89,61 @@ class MoneyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun deleteTransaction(tx: TransactionEntity) {
+    /**
+     * Edits an existing transaction, keeping wallet balances consistent: the original
+     * amount is reversed and the edited amount applied inside one database transaction.
+     */
+    fun updateTransaction(
+        original: TransactionEntity,
+        walletId: Long,
+        categoryId: Long,
+        type: String,
+        amount: Double,
+        note: String,
+        isRecurring: Boolean,
+        timestampMillis: Long
+    ) {
+        if (!amount.isFinite() || amount <= 0.0 || type !in setOf("EXPENSE", "INCOME")) return
         viewModelScope.launch {
+            val error = db.withTransaction {
+                val category = dao.getCategoryById(categoryId) ?: return@withTransaction "Category no longer exists."
+                if (category.type != type) return@withTransaction "Category does not match this transaction type."
+                val oldWallet = dao.getWalletById(original.walletId)
+                val newWallet = if (walletId == original.walletId) oldWallet
+                else dao.getWalletById(walletId) ?: return@withTransaction "Wallet no longer exists."
+                if (newWallet == null) return@withTransaction "Wallet no longer exists."
+
+                val reverse = if (original.type == "INCOME") -original.amount else original.amount
+                val apply = if (type == "INCOME") amount else -amount
+                val sameWallet = oldWallet != null && oldWallet.id == newWallet.id
+                val targetBalance = newWallet.balance + apply + if (sameWallet) reverse else 0.0
+                if (!targetBalance.isFinite()) return@withTransaction "Resulting balance is not a valid number."
+                val oldBalance = if (oldWallet != null && !sameWallet) oldWallet.balance + reverse else null
+                if (oldBalance != null && !oldBalance.isFinite()) return@withTransaction "Resulting balance is not a valid number."
+
+                if (dao.deleteTransaction(original) == 0) return@withTransaction "Transaction no longer exists."
+                dao.insertTransaction(
+                    TransactionEntity(
+                        walletId = walletId,
+                        categoryId = categoryId,
+                        type = type,
+                        amount = amount,
+                        note = note.trim(),
+                        timestampMillis = timestampMillis,
+                        isRecurring = isRecurring
+                    )
+                )
+                if (oldWallet != null && !sameWallet && oldBalance != null) {
+                    dao.updateWallet(oldWallet.copy(balance = oldBalance))
+                }
+                dao.updateWallet(newWallet.copy(balance = targetBalance))
+                null
+            }
+            _message.value = error?.let { "Could not update transaction: $it" } ?: "Transaction updated."
+        }
+    }
+
+    fun deleteTransaction(tx: TransactionEntity) {        viewModelScope.launch {
             val entry = db.withTransaction {
                 if (dao.deleteTransaction(tx) == 0) return@withTransaction null
                 val wallet = dao.getWalletById(tx.walletId)
