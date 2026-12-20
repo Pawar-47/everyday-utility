@@ -267,9 +267,13 @@ fun HomeScreen(
                         Surface(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.surface,
+                            border = androidx.compose.foundation.BorderStroke(
+                                width = 0.8.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                            ),
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .clickable { onOpenApplet(applet) }
+                                .pressable(onClick = { onOpenApplet(applet) }, pressedScale = 0.95f)
                         ) {
                             Row(
                                 modifier = Modifier.padding(start = 8.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
@@ -658,7 +662,7 @@ fun AppletGroupedRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .pressable(onClick = onClick, pressedScale = 0.985f)
             .padding(horizontal = 18.dp, vertical = 14.dp)
             .testTag("applet_row_${applet.id}"),
         verticalAlignment = Alignment.CenterVertically
